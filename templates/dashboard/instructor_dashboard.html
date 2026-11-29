@@ -62,7 +62,7 @@
             <div class="col-6 col-md-3">
                 <div class="card border-0 shadow-sm p-3 bg-white text-center" style="border: 1px solid #e2e8f0 !important; border-radius: 10px;">
                     <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Course Earnings</div>
-                    <div class="fs-3 fw-bold text-dark mt-1">${{ total_revenue|floatformat:2 }}</div>
+                    <div class="fs-3 fw-bold text-dark mt-1">${{ total_revenue|float    mat:2 }}</div>
                     <span class="badge bg-light text-dark border mt-1" style="font-size: 0.65rem;">Gross Revenue</span>
                 </div>
             </div>
@@ -100,7 +100,7 @@
                                                 {{ course.title|truncatechars:35 }}
                                             </a>
                                             <div class="text-muted" style="font-size: 0.75rem;">{{ course.category.name|default:"General" }} &bull; {{ course.formatted_price }}</div>
-                                        </td>
+                                        </td>   
                                         <td>
                                             {% if course.status == 'published' %}
                                                 <span class="badge bg-dark text-white">Published</span>

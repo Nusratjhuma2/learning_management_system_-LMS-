@@ -1,5 +1,5 @@
 {% load static %}
-<header class="lms-student-header" id="lmsStudentHeader">
+<header class="lms-student-header" id="lmsStudentHeader">   
     <!-- Band 1: Announcement / Promo Strip -->
     <div class="student-promo-strip" id="studentPromoBar">
         {% if global_announcements %}
@@ -15,7 +15,7 @@
         <button type="button" id="studentPromoCloseBtn" class="student-promo-close" aria-label="Dismiss announcement" title="Dismiss">&#10005;</button>
     </div>
 
-    <!-- Band 2: Main Udemy-Style Horizontal Navigation Bar -->
+    <!-- Band 2: Main Horizontal Navigation Bar -->
     <div class="student-main-navbar">
         <!-- Brand Wordmark -->
         <a href="{% url 'courses:course_list' %}" class="student-brand">

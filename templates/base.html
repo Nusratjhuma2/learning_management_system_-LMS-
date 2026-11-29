@@ -42,7 +42,7 @@
                 {% include 'includes/_nav_history_controls.html' %}
 
                 <!-- Desktop Navigation Links -->
-                <nav class="topbar-nav d-none d-lg-flex align-items-center gap-1" aria-label="Primary navigation">
+                <nav class="topbar-nav d-none d-lg-flex align-items-center gap-1" aria-label="Primary navigation"> 
                     <a class="topbar-nav-link {% if request.resolver_match.url_name == 'course_list' %}active{% endif %}"
                         href="{% url 'courses:course_list' %}">Courses</a>
                     <a class="topbar-nav-link {% if request.resolver_match.url_name == 'instructor_list' or request.resolver_match.url_name == 'instructor_detail' %}active{% endif %}"
