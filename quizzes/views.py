@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST
 
 from accounts.permissions import deny_json, deny_role_redirect, is_course_manager, is_student_user
 from courses.models import Course
-from courses.services.curriculum import is_quiz_accessible_by_module
+from courses.services.curriculum import get_student_quizzes_overview, is_quiz_accessible_by_module
 from .forms import QuestionForm, QuizForm
 from .models import Choice, Question, Quiz, QuizAttempt, QuizAttemptAnswer
 
@@ -117,6 +117,8 @@ def quiz_detail(request, pk):
             'enforce_anticheat': quiz.enforce_anticheat,
         })
 
+    attempts_remaining = max(0, quiz.max_attempts - attempt_count) if quiz.max_attempts > 0 else None
+
     return render(request, 'quizzes/quiz_detail.html', {
         'quiz': quiz,
         'course': course,
@@ -124,6 +126,7 @@ def quiz_detail(request, pk):
         'is_enrolled': is_enrolled,
         'past_attempts': past_attempts,
         'attempt_count': attempt_count,
+        'attempts_remaining': attempts_remaining,
         'has_passed': has_passed,
         'attempts_exhausted': attempts_exhausted,
     })
@@ -349,16 +352,25 @@ def quiz_create(request, course_slug):
         messages.error(request, "Permission denied.")
         return redirect('courses:course_detail', slug=course.slug)
 
+    initial = {}
+    module_id = request.GET.get('module')
+    if module_id and module_id.isdigit():
+        module = course.modules.filter(pk=int(module_id)).first()
+        if module:
+            initial['module'] = module.pk
+
     if request.method == 'POST':
-        form = QuizForm(request.POST)
+        form = QuizForm(request.POST, course=course)
         if form.is_valid():
             quiz = form.save(commit=False)
             quiz.course = course
+            if quiz.module and quiz.module.course_id != course.id:
+                quiz.module = None
             quiz.save()
             messages.success(request, f"Quiz '{quiz.title}' created! Now add some questions.")
             return redirect('quizzes:quiz_edit', pk=quiz.pk)
     else:
-        form = QuizForm()
+        form = QuizForm(course=course, initial=initial)
 
     return render(request, 'quizzes/quiz_form.html', {
         'form': form,
@@ -376,13 +388,16 @@ def quiz_edit(request, pk):
         return redirect('courses:course_detail', slug=quiz.course.slug)
 
     if request.method == 'POST':
-        form = QuizForm(request.POST, instance=quiz)
+        form = QuizForm(request.POST, instance=quiz, course=quiz.course)
         if form.is_valid():
-            form.save()
+            updated_quiz = form.save(commit=False)
+            if updated_quiz.module and updated_quiz.module.course_id != quiz.course_id:
+                updated_quiz.module = None
+            updated_quiz.save()
             messages.success(request, "Quiz settings saved.")
             return redirect('quizzes:quiz_edit', pk=quiz.pk)
     else:
-        form = QuizForm(instance=quiz)
+        form = QuizForm(instance=quiz, course=quiz.course)
 
     questions = quiz.questions.prefetch_related('choices').all()
 
@@ -491,3 +506,25 @@ def quiz_attempts_list(request, pk):
         'quiz': quiz,
         'attempts': attempts,
     })
+
+
+@login_required
+def student_quizzes_list(request):
+    """Student workspace listing all course quizzes, attempts remaining, and past scores."""
+    if not is_student_user(request.user):
+        return deny_role_redirect(
+            request,
+            "My Quizzes is available only for student accounts.",
+        )
+
+    status_filter = request.GET.get('status', 'all').strip().lower()
+    if status_filter not in {'all', 'todo', 'passed', 'retry'}:
+        status_filter = 'all'
+    course_slug = request.GET.get('course', '').strip()
+
+    overview = get_student_quizzes_overview(
+        request.user,
+        status_filter=status_filter,
+        course_slug=course_slug,
+    )
+    return render(request, 'quizzes/student_quizzes.html', overview)

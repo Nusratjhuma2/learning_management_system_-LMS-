@@ -382,6 +382,18 @@ body[data-role] .lms-main {
     font-weight: 600;
 }
 
+@media (max-width: 1320px) {
+    .lms-topbar {
+        gap: 0.5rem;
+        padding: 0 0.9rem;
+    }
+
+    .topbar-nav-link {
+        font-size: 0.8rem;
+        padding: 0.3rem 0.48rem;
+    }
+}
+
 .topbar-user-avatar {
     width: 24px;
     height: 24px;

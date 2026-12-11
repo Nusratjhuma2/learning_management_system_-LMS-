@@ -24,4 +24,5 @@ urlpatterns = [
     path('api/security-violation/', views.log_security_violation_api, name='log_security_violation_api'),
     path('api/notes/<int:lesson_id>/save/', views.lesson_save_note_api, name='save_note_api'),
     path('api/transcript/<int:lesson_id>/generate/', views.generate_transcript_api, name='generate_transcript_api'),
+    path('api/video/<int:lesson_id>/upload/', views.upload_lesson_video_api, name='upload_video_api'),
 ]

@@ -279,6 +279,13 @@
             btnBack.addEventListener('click', function () {
                 if (btnBack.disabled) return;
                 saveCurrentScrollPosition();
+                var guardEl = typeof document.querySelector === 'function'
+                    ? document.querySelector('[data-post-payment="true"]')
+                    : null;
+                if (guardEl && window.location && typeof window.location.replace === 'function') {
+                    window.location.replace(guardEl.getAttribute('data-home-url') || '/courses/');
+                    return;
+                }
                 window.history.back();
             });
         }

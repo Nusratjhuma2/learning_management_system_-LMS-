@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+
+{% block title %}Request Withdrawal | {{ course.title }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+    <div class="col-lg-7">
+        <div class="card border-0 shadow-sm rounded-3 p-4 p-md-5 bg-white">
+            <div class="mb-4 pb-3 border-bottom">
+                <span class="badge bg-warning text-dark mb-2">Course Withdrawal Request</span>
+                <h2 class="h4 fw-bold text-dark mb-1">Withdraw from "{{ course.title }}"</h2>
+                <p class="text-muted small mb-0">
+                    Instructor: {{ course.instructor.get_full_name|default:course.instructor.username }}
+                </p>
+            </div>
+
+            <div class="alert alert-light border small mb-4">
+                <p class="mb-2">
+                    <strong>How withdrawal works:</strong>
+                </p>
+                <ul class="mb-0 ps-3">
+                    <li>Your withdrawal/refund request is sent simultaneously to both the <strong>course lecturer</strong> and <strong>Admin</strong> in their notification box.</li>
+                    <li>You will remain enrolled until both steps of the refund workflow complete.</li>
+                    {% if refund_amount > 0 %}
+                        <li><strong>Step 1:</strong> The lecturer accepts the refund and pays their 90% share (<strong>${{ instructor_share_amount }}</strong>) back to the Admin account.</li>
+                        <li><strong>Step 2:</strong> Admin then refunds the full <strong>${{ refund_amount }}</strong> (Order <span class="font-monospace">{{ completed_order.order_id }}</span>) back to your account and removes enrollment.</li>
+                    {% else %}
+                        <li>Upon acceptance, you will be <strong>removed from the course</strong>.</li>
+                    {% endif %}
+                </ul>
+            </div>
+
+            <form method="post"
+                  data-processing-popup="true"
+                  data-processing-title="Sending Withdrawal Request"
+                  data-processing-text="Sending your withdrawal request to the instructor. Please wait...">
+                {% csrf_token %}
+                <div class="mb-4">
+                    <label for="id_reason" class="form-label fw-semibold small text-dark">
+                        Reason for Withdrawal <span class="text-muted fw-normal">(Optional)</span>
+                    </label>
+                    <textarea name="reason" id="id_reason" rows="3" class="form-control"
+                        placeholder="Share why you would like to withdraw from this course..."></textarea>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <a href="{% url 'courses:course_detail' course.slug %}" class="btn btn-outline-secondary">
+                        &larr; Cancel &amp; Keep Course
+                    </a>
+                    <button type="submit" class="btn btn-dark px-4">
+                        Send Withdrawal Request
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

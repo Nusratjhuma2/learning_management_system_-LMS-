@@ -1,0 +1,75 @@
+<div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+        <thead class="table-light text-uppercase text-secondary" style="font-size: 0.725rem;">
+            <tr>
+                <th class="ps-4">Student</th>
+                <th>Student ID</th>
+                <th>Enrolled On</th>
+                <th>Lessons</th>
+                <th>Progress</th>
+                <th>Payment</th>
+                <th class="pe-4">Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in students %}
+                <tr>
+                    <td class="ps-4">
+                        <div class="fw-bold text-dark">{{ row.student.get_full_name|default:row.student.username }}</div>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            @{{ row.student.username }}{% if row.student.email %} &bull; {{ row.student.email }}{% endif %}
+                        </div>
+                    </td>
+                    <td class="text-secondary font-monospace">
+                        {{ row.student.student_id|default:"—" }}
+                    </td>
+                    <td class="text-muted">
+                        {{ row.enrollment.enrolled_at|date:"M d, Y" }}
+                    </td>
+                    <td class="text-dark">
+                        {{ row.completed_lessons }} / {{ row.total_lessons }}
+                    </td>
+                    <td style="min-width: 140px;">
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="progress flex-grow-1" style="height: 6px;">
+                                <div class="progress-bar bg-dark" role="progressbar"
+                                    style="width: {{ row.progress_percent }}%;"
+                                    aria-valuenow="{{ row.progress_percent }}" aria-valuemin="0" aria-valuemax="100"></div>
+                            </div>
+                            <span class="fw-semibold text-dark" style="min-width: 34px;">{{ row.progress_percent }}%</span>
+                        </div>
+                    </td>
+                    <td>
+                        {% if row.order %}
+                            <span class="fw-semibold text-dark">${{ row.order.final_amount }}</span>
+                            <div>
+                                <a href="{% url 'payments:order_invoice' row.order.order_id %}" class="text-muted font-monospace text-decoration-none" style="font-size: 0.7rem;">
+                                    {{ row.order.order_id }} &rarr;
+                                </a>
+                            </div>
+                        {% else %}
+                            <span class="badge bg-light text-secondary border">Free</span>
+                        {% endif %}
+                    </td>
+                    <td class="pe-4">
+                        {% if row.pending_withdrawal %}
+                            <a href="{% url 'enrollments:withdrawal_requests' %}" class="badge bg-warning text-dark text-decoration-none">
+                                Withdrawal Pending
+                            </a>
+                        {% elif row.enrollment.is_completed %}
+                            <span class="badge bg-success text-white">Completed</span>
+                        {% else %}
+                            <span class="badge bg-light text-dark border">Active</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="7" class="text-center py-4 text-muted">
+                        No enrolled students match this view.
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

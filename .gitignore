@@ -1,0 +1,59 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Local Databases
+db.sqlite3
+db.sqlite3-*
+*.sqlite3
+*.db
+
+# Uploaded & Protected Media
+media/
+private_media/
+
+# Virtual Environments & Installed Libraries
+.venv/
+venv/
+ENV/
+env/
+lib/
+Lib/
+libraries/
+site-packages/
+node_modules/
+staticfiles/
+
+# Python Bytecode, Caches, Coverage & Build Artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.installed.cfg
+*.egg
+build/
+dist/
+wheels/
+*.whl
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# Local IDE, OS & Temporary Files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp
+*.bak
+*.log
+.DS_Store
+Thumbs.db

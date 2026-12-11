@@ -1,0 +1,220 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}My Quizzes &amp; Assessments | Student Portal | LMS{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/student_dashboard.css' %}?v=20261130">
+{% endblock %}
+
+{% block main_class %}container-fluid px-3 px-md-4 px-xl-5 my-4{% endblock %}
+
+{% block content %}
+<div class="student-dashboard-container">
+    <div class="student-welcome-banner mb-4">
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                    <span class="lms-role-badge badge rounded-pill {{ role_theme.badge|default:'bg-sky-100 text-sky-700' }}">STUDENT ASSESSMENTS</span>
+                    <span class="badge bg-light text-dark border">Quizzes, Exams &amp; Scores</span>
+                </div>
+                <h1 class="h3 fw-bold text-dark mb-1">My Quizzes &amp; Assessments</h1>
+                <p class="text-muted small mb-0">
+                    Launch module checkpoints, monitor remaining attempts, and review graded quiz breakdowns across your courses.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="stat-pill-box text-center">
+                    <span class="stat-pill-label">To Do</span>
+                    <div class="stat-pill-value text-dark">{{ counts.todo }}</div>
+                    <span class="stat-pill-sub">{{ counts.retry }} retryable</span>
+                </div>
+                <div class="stat-pill-box text-center">
+                    <span class="stat-pill-label">Passed</span>
+                    <div class="stat-pill-value text-dark">{{ counts.passed }}</div>
+                    <span class="stat-pill-sub">of {{ counts.total }} quizzes</span>
+                </div>
+                <div class="stat-pill-box text-center">
+                    <span class="stat-pill-label">Avg Best</span>
+                    <div class="stat-pill-value text-dark">{{ counts.avg_best_score }}%</div>
+                    <span class="stat-pill-sub">Across attempts</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm rounded-3 p-4 bg-white dynamic-dashboard-card mb-4">
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 pb-3 mb-3 border-bottom">
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'quizzes:student_quizzes' %}?status=all{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'all' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    All ({{ counts.total }})
+                </a>
+                <a href="{% url 'quizzes:student_quizzes' %}?status=todo{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'todo' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    To Complete ({{ counts.todo }})
+                </a>
+                <a href="{% url 'quizzes:student_quizzes' %}?status=retry{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'retry' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    Needs Retry ({{ counts.retry }})
+                </a>
+                <a href="{% url 'quizzes:student_quizzes' %}?status=passed{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'passed' %}btn-success{% else %}btn-outline-success{% endif %}">
+                    Passed ({{ counts.passed }})
+                </a>
+            </div>
+
+            <form method="get" class="d-flex flex-wrap align-items-center gap-2">
+                <input type="hidden" name="status" value="{{ active_status }}">
+                <select name="course" class="form-select form-select-sm w-auto" aria-label="Filter quizzes by course">
+                    <option value="">All Enrolled Courses</option>
+                    {% for c in courses %}
+                        <option value="{{ c.slug }}" {% if active_course == c.slug %}selected{% endif %}>{{ c.title }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-dark">Filter</button>
+                {% if active_status != 'all' or active_course %}
+                    <a href="{% url 'quizzes:student_quizzes' %}" class="btn btn-sm btn-link text-secondary text-decoration-none">Reset</a>
+                {% endif %}
+            </form>
+        </div>
+
+        {% if items %}
+            <div class="d-flex flex-column gap-3">
+                {% for item in items %}
+                    <div class="p-3 bg-light rounded-3 border d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                        <div class="flex-grow-1">
+                            <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                <span class="badge bg-dark text-white">Quiz</span>
+                                <a href="{% url 'courses:course_detail' item.course.slug %}" class="badge bg-white text-dark border text-decoration-none">
+                                    {{ item.course.title }}
+                                </a>
+                                {% if item.module %}
+                                    <span class="badge bg-white text-secondary border">{{ item.module.title }}</span>
+                                {% endif %}
+                                {% if item.quiz.enforce_anticheat %}
+                                    <span class="badge bg-light text-dark border">Proctored</span>
+                                {% endif %}
+                                {% if item.has_passed %}
+                                    <span class="badge bg-success text-white">&check; Passed{% if item.best_score is not None %} ({{ item.best_score }}%){% endif %}</span>
+                                {% elif not item.is_unlocked %}
+                                    <span class="badge bg-secondary text-white">&#128274; Module Locked</span>
+                                {% elif item.attempts_exhausted %}
+                                    <span class="badge bg-danger text-white">Max Attempts Used</span>
+                                {% elif item.best_score is not None %}
+                                    <span class="badge bg-warning text-dark">Best Score: {{ item.best_score }}%</span>
+                                {% else %}
+                                    <span class="badge bg-info text-dark">Ready to Attempt</span>
+                                {% endif %}
+                            </div>
+
+                            <h2 class="h6 fw-bold text-dark mb-1">{{ item.quiz.title }}</h2>
+
+                            <div class="text-muted small d-flex flex-wrap gap-3">
+                                <span>{{ item.total_questions }} Question{{ item.total_questions|pluralize }}</span>
+                                <span>
+                                    Time Limit:
+                                    <strong class="text-dark">
+                                        {% if item.quiz.time_limit_minutes > 0 %}{{ item.quiz.time_limit_minutes }} mins{% else %}Unlimited{% endif %}
+                                    </strong>
+                                </span>
+                                <span>Pass Mark: <strong class="text-dark">{{ item.quiz.pass_mark_percent }}%</strong></span>
+                                <span>
+                                    Attempts:
+                                    <strong class="text-dark">
+                                        {% if item.quiz.max_attempts > 0 %}
+                                            {{ item.attempts_remaining }} of {{ item.quiz.max_attempts }} remaining
+                                        {% else %}
+                                            Unlimited ({{ item.attempt_count }} taken)
+                                        {% endif %}
+                                    </strong>
+                                </span>
+                            </div>
+
+                            {% if not item.is_unlocked and item.lock_reason %}
+                                <div class="mt-2 small text-muted">{{ item.lock_reason }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            {% if item.result_url %}
+                                <a href="{{ item.result_url }}" class="btn btn-outline-secondary btn-sm">Latest Result</a>
+                            {% endif %}
+                            {% if not item.is_unlocked %}
+                                <a href="{% url 'courses:course_detail' item.course.slug %}" class="btn btn-outline-secondary btn-sm">
+                                    Unlock Module &rarr;
+                                </a>
+                            {% elif item.attempts_exhausted %}
+                                <a href="{{ item.detail_url }}" class="btn btn-outline-secondary btn-sm">View Details</a>
+                            {% elif item.has_passed %}
+                                <a href="{{ item.detail_url }}" class="btn btn-outline-dark btn-sm">Open Quiz</a>
+                            {% else %}
+                                <a href="{{ item.detail_url }}" class="btn btn-dark btn-sm">
+                                    {% if item.attempt_count > 0 %}Retake Quiz &rarr;{% else %}Start Quiz &rarr;{% endif %}
+                                </a>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="text-center py-5 text-muted">
+                <h5 class="fw-bold text-dark mb-1">No Matching Quizzes</h5>
+                <p class="small mb-3">
+                    {% if counts.total == 0 %}
+                        None of your enrolled courses have published quizzes yet.
+                    {% else %}
+                        Try adjusting your filters to view other assessments.
+                    {% endif %}
+                </p>
+                <div class="d-flex justify-content-center gap-2 flex-wrap">
+                    <a href="{% url 'dashboard:student_dashboard' %}" class="btn btn-outline-secondary btn-sm">Return to Dashboard</a>
+                    <a href="{% url 'courses:course_list' %}" class="btn btn-dark btn-sm">Browse Courses</a>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+
+    {% if recent_attempts %}
+        <div class="card border-0 shadow-sm rounded-3 p-4 bg-white dynamic-dashboard-card">
+            <h5 class="fw-bold text-dark mb-3 pb-2 border-bottom">Recent Attempt History</h5>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light text-uppercase text-secondary">
+                        <tr>
+                            <th>Assessment</th>
+                            <th>Course</th>
+                            <th>Started</th>
+                            <th>Score</th>
+                            <th>Status</th>
+                            <th class="text-end">Report</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for attempt in recent_attempts %}
+                            <tr>
+                                <td class="fw-semibold text-dark">{{ attempt.quiz.title }}</td>
+                                <td class="text-muted">{{ attempt.quiz.course.title }}</td>
+                                <td class="text-muted text-nowrap">{{ attempt.started_at|date:"M d, Y H:i" }}</td>
+                                <td class="fw-bold text-dark">{{ attempt.score }}%</td>
+                                <td>
+                                    {% if attempt.is_disqualified %}
+                                        <span class="badge bg-danger text-white rounded-pill">Disqualified</span>
+                                    {% elif attempt.passed %}
+                                        <span class="badge bg-success text-white rounded-pill">&check; Passed</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary text-white rounded-pill">Failed</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <a href="{% url 'quizzes:quiz_result' attempt.pk %}" class="btn btn-sm btn-outline-dark">Review</a>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

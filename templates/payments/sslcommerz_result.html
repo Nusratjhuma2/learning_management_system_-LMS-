@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Payment {{ result_status|title }} | LMS{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-5"
+     {% if result_status == 'success' %}
+     data-post-payment="true"
+     data-order-id="{{ order.order_id }}"
+     data-course-slug="{{ order.course.slug }}"
+     data-home-url="{{ home_url|default:'/courses/' }}"
+     {% endif %}>
+    <div class="col-lg-6">
+        <div class="card border-0 shadow-sm rounded-3 p-4 p-md-5 text-center">
+            {% if result_status == 'success' %}
+                <div class="mb-3">
+                    <span class="badge bg-success text-white px-3 py-2 text-uppercase">Payment Confirmed</span>
+                </div>
+                <h3 class="fw-bold text-dark mb-2">Enrollment Unlocked</h3>
+                <p class="text-secondary small mb-4">
+                    Your {{ gateway_name|default:"SSLCommerz" }} payment for <strong>{{ order.course.title }}</strong> has been verified.
+                </p>
+                <div class="p-3 bg-light rounded-3 border text-start small mb-4">
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Order ID:</span>
+                        <span class="font-monospace fw-semibold text-dark">{{ order.order_id }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Transaction Ref:</span>
+                        <span class="font-monospace fw-semibold text-dark">{{ order.transaction_id|default:"-" }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between py-1">
+                        <span class="text-muted">Amount Settled:</span>
+                        <span class="fw-bold text-dark">${{ order.final_amount }}</span>
+                    </div>
+                </div>
+                <div class="d-grid gap-2">
+                    <a href="{% url 'courses:course_detail' order.course.slug %}" class="btn btn-dark py-2 fw-semibold">
+                        Go to Course &rarr;
+                    </a>
+                    <a href="{% url 'payments:order_invoice' order.order_id %}" class="btn btn-outline-secondary btn-sm">
+                        View Official Invoice
+                    </a>
+                </div>
+            {% elif result_status == 'cancelled' %}
+                <div class="mb-3">
+                    <span class="badge bg-secondary text-white px-3 py-2 text-uppercase">Cancelled</span>
+                </div>
+                <h3 class="fw-bold text-dark mb-2">Checkout Cancelled</h3>
+                <p class="text-secondary small mb-4">
+                    You cancelled the {{ gateway_name|default:"SSLCommerz" }} checkout for <strong>{{ order.course.title }}</strong>. No charge was completed.
+                </p>
+                <div class="d-grid gap-2">
+                    <a href="{% url 'payments:checkout' order.course.slug %}?fresh=1" class="btn btn-dark py-2 fw-semibold">
+                        Return to Checkout &rarr;
+                    </a>
+                    <a href="{% url 'courses:course_detail' order.course.slug %}" class="btn btn-outline-secondary btn-sm">
+                        Back to Course
+                    </a>
+                </div>
+            {% else %}
+                <div class="mb-3">
+                    <span class="badge bg-danger text-white px-3 py-2 text-uppercase">Payment Failed</span>
+                </div>
+                <h3 class="fw-bold text-dark mb-2">Authorization Declined</h3>
+                <p class="text-secondary small mb-4">
+                    {{ error_message|default:"The payment gateway could not authorize this payment. You can retry checkout anytime." }}
+                </p>
+                <div class="d-grid gap-2">
+                    <a href="{% url 'payments:checkout' order.course.slug %}?fresh=1" class="btn btn-dark py-2 fw-semibold">
+                        Retry Checkout &rarr;
+                    </a>
+                    <a href="{% url 'courses:course_detail' order.course.slug %}" class="btn btn-outline-secondary btn-sm">
+                        Back to Course
+                    </a>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/payment_guard.js' %}?v=20261212"></script>
+{% endblock %}

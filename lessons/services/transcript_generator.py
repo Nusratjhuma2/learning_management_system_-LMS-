@@ -1,9 +1,12 @@
 import math
 import re
+import subprocess
+from pathlib import Path
 
 from django.db import transaction
 
 from lessons.models import LessonTranscriptSegment
+from lessons.services.hls_transcoder import _get_ffmpeg_binary
 
 
 _TIMED_RANGE_RE = re.compile(
@@ -46,12 +49,15 @@ def _split_plain_sentences(raw_text):
     return sentences
 
 
+_VTT_TAG_RE = re.compile(r'<[^>]+>')
+
+
 def parse_transcript_lines(raw_text, total_duration_seconds=0, target_duration_seconds=None):
     """
     Parse VTT/SRT, `[mm:ss] text`, or plain text into structured timed cues.
     If target_duration_seconds is provided, stretches or compacts cues cleanly to match it.
     """
-    text = (raw_text or '').strip()
+    text = (raw_text or '').lstrip('\ufeff').strip()
     if not text:
         return []
 
@@ -61,9 +67,14 @@ def parse_transcript_lines(raw_text, total_duration_seconds=0, target_duration_s
     # 1. Try SRT / WebVTT cue parsing
     i = 0
     while i < len(lines):
-        line = lines[i].strip()
+        line = lines[i].lstrip('\ufeff').strip()
         if not line or line.upper().startswith('WEBVTT') or line.isdigit():
             i += 1
+            continue
+        if line.upper().startswith(('NOTE', 'STYLE', 'REGION')):
+            i += 1
+            while i < len(lines) and lines[i].strip():
+                i += 1
             continue
         match = _TIMED_RANGE_RE.match(line)
         if match:
@@ -74,7 +85,7 @@ def parse_transcript_lines(raw_text, total_duration_seconds=0, target_duration_s
             while i < len(lines) and lines[i].strip():
                 cue_lines.append(lines[i].strip())
                 i += 1
-            cue_text = ' '.join(cue_lines).strip()
+            cue_text = _VTT_TAG_RE.sub('', ' '.join(cue_lines)).strip()
             if cue_text:
                 if end_s <= start_s:
                     end_s = round(start_s + 4.0, 2)
@@ -197,6 +208,36 @@ def _build_default_cues_for_lesson(lesson, duration_seconds):
     return cues
 
 
+def extract_embedded_subtitles(video_path):
+    """Attempt to extract an embedded subtitle/caption track as WebVTT via ffmpeg."""
+    ffmpeg_bin = _get_ffmpeg_binary()
+    if not ffmpeg_bin or not video_path:
+        return ''
+    path = Path(video_path)
+    if not path.exists():
+        return ''
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                '-hide_banner',
+                '-loglevel', 'error',
+                '-i', str(path.resolve()),
+                '-map', '0:s:0',
+                '-f', 'webvtt',
+                'pipe:1',
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=True,
+            timeout=20,
+        )
+        text = proc.stdout.decode('utf-8', errors='replace').strip()
+        return text if '-->' in text else ''
+    except Exception:
+        return ''
+
+
 def generate_lesson_transcript(lesson, raw_text=None, target_duration_seconds=None, create_default=False):
     """
     Generate or regenerate timestamped transcript segments for a lesson and sync
@@ -204,11 +245,16 @@ def generate_lesson_transcript(lesson, raw_text=None, target_duration_seconds=No
     and supports click-a-line seeking.
     """
     source_text = (raw_text if raw_text is not None else lesson.text_content or '').strip()
-    dur = int(target_duration_seconds or lesson.duration_seconds or 0)
+    if not source_text and lesson.raw_video:
+        try:
+            source_text = extract_embedded_subtitles(lesson.raw_video.path)
+        except Exception:
+            source_text = ''
+    dur = int(target_duration_seconds or lesson.transcript_duration_seconds or lesson.duration_seconds or 0)
 
     cues = parse_transcript_lines(
         source_text,
-        total_duration_seconds=lesson.duration_seconds or 0,
+        total_duration_seconds=lesson.transcript_duration_seconds or lesson.duration_seconds or 0,
         target_duration_seconds=target_duration_seconds,
     )
 
@@ -239,8 +285,8 @@ def generate_lesson_transcript(lesson, raw_text=None, target_duration_seconds=No
         if not lesson.duration_seconds and max_end > 0:
             lesson.duration_seconds = max_end
             update_fields.append('duration_seconds')
-        if raw_text is not None and raw_text.strip():
-            lesson.text_content = raw_text.strip()
+        if source_text and (raw_text is not None or not (lesson.text_content or '').strip()):
+            lesson.text_content = source_text
             update_fields.append('text_content')
         lesson.save(update_fields=update_fields)
 

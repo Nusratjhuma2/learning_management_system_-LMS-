@@ -407,3 +407,226 @@ class CurriculumModuleProgressionAndShortVideoTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertTrue(Module.objects.filter(course=self.course, title='Module 3: Capstone', order=3).exists())
         self.assertContains(res, 'Module 3: Capstone')
+
+
+class CourseWiseStudentListTests(TestCase):
+    """Tests instructor course-wise and per-course enrolled student rosters."""
+
+    def setUp(self):
+        self.client = Client()
+        self.instructor_a = User.objects.create_user(
+            username='inst_roster_a',
+            email='inst_a@example.com',
+            password='Password123!',
+            role='instructor',
+        )
+        self.instructor_b = User.objects.create_user(
+            username='inst_roster_b',
+            email='inst_b@example.com',
+            password='Password123!',
+            role='instructor',
+        )
+        self.admin = User.objects.create_user(
+            username='admin_roster',
+            email='admin_roster@example.com',
+            password='Password123!',
+            role='admin',
+        )
+        self.student_1 = User.objects.create_user(
+            username='stud_one',
+            first_name='Alice',
+            last_name='Rahman',
+            email='alice.r@example.com',
+            student_id='STU-101',
+            password='Password123!',
+            role='student',
+        )
+        self.student_2 = User.objects.create_user(
+            username='stud_two',
+            first_name='Bob',
+            last_name='Karim',
+            email='bob.k@example.com',
+            student_id='STU-102',
+            password='Password123!',
+            role='student',
+        )
+        self.course_a1 = Course.objects.create(
+            title='Algorithms 101',
+            slug='algorithms-101',
+            instructor=self.instructor_a,
+            is_free=True,
+            status=Course.Status.PUBLISHED,
+        )
+        self.course_a2 = Course.objects.create(
+            title='Databases 202',
+            slug='databases-202',
+            instructor=self.instructor_a,
+            is_free=True,
+            status=Course.Status.PUBLISHED,
+        )
+        self.course_b1 = Course.objects.create(
+            title='Other Instructor Course',
+            slug='other-inst-course',
+            instructor=self.instructor_b,
+            is_free=True,
+            status=Course.Status.PUBLISHED,
+        )
+        Enrollment.objects.create(student=self.student_1, course=self.course_a1)
+        Enrollment.objects.create(student=self.student_2, course=self.course_a2)
+        Enrollment.objects.create(student=self.student_2, course=self.course_b1)
+
+    def test_instructor_sees_course_wise_student_roster_isolated_to_own_courses(self):
+        self.client.force_login(self.instructor_a)
+        res = self.client.get(reverse('courses:instructor_students'))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Algorithms 101')
+        self.assertContains(res, 'Databases 202')
+        self.assertContains(res, 'Alice Rahman')
+        self.assertContains(res, 'Bob Karim')
+        self.assertNotContains(res, 'Other Instructor Course')
+
+        # Filter by single course slug
+        filtered_res = self.client.get(reverse('courses:instructor_students'), {'course': self.course_a1.slug})
+        self.assertEqual(filtered_res.status_code, 200)
+        self.assertContains(filtered_res, 'Alice Rahman')
+        self.assertNotContains(filtered_res, 'Bob Karim')
+
+        # Search by student ID
+        search_res = self.client.get(reverse('courses:instructor_students'), {'q': 'STU-102'})
+        self.assertEqual(search_res.status_code, 200)
+        self.assertContains(search_res, 'Bob Karim')
+        self.assertNotContains(search_res, 'Alice Rahman')
+
+    def test_single_course_student_list_and_authorization(self):
+        self.client.force_login(self.instructor_a)
+        res = self.client.get(reverse('courses:course_students', args=[self.course_a1.slug]))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Alice Rahman')
+        self.assertContains(res, 'STU-101')
+        self.assertNotContains(res, 'Bob Karim')
+
+        # Non-owning instructor cannot view instructor_a's course roster
+        self.client.force_login(self.instructor_b)
+        denied_inst = self.client.get(reverse('courses:course_students', args=[self.course_a1.slug]))
+        self.assertEqual(denied_inst.status_code, 302)
+
+        # Student cannot view course roster or instructor roster
+        self.client.force_login(self.student_1)
+        self.assertEqual(self.client.get(reverse('courses:course_students', args=[self.course_a1.slug])).status_code, 302)
+        self.assertEqual(self.client.get(reverse('courses:instructor_students')).status_code, 302)
+
+        # Admin can inspect any course roster
+        self.client.force_login(self.admin)
+        admin_res = self.client.get(reverse('courses:course_students', args=[self.course_a1.slug]))
+        self.assertEqual(admin_res.status_code, 200)
+        self.assertContains(admin_res, 'Alice Rahman')
+
+
+class ModuleAndLectureManagementTests(TestCase):
+    """Tests module deletion (with/without lectures) and individual lecture controls."""
+
+    def setUp(self):
+        self.client = Client()
+        self.instructor = User.objects.create_user(
+            username='inst_mod_del',
+            email='inst_mod_del@example.com',
+            password='Password123!',
+            role='instructor',
+        )
+        self.other_instructor = User.objects.create_user(
+            username='inst_mod_other',
+            email='inst_mod_other@example.com',
+            password='Password123!',
+            role='instructor',
+        )
+        self.student = User.objects.create_user(
+            username='stud_mod_del',
+            email='stud_mod_del@example.com',
+            password='Password123!',
+            role='student',
+        )
+        self.course = Course.objects.create(
+            title='Modular Course Management',
+            slug='modular-course-management',
+            instructor=self.instructor,
+            is_free=True,
+            status=Course.Status.PUBLISHED,
+        )
+        Enrollment.objects.create(student=self.student, course=self.course)
+
+        from courses.models import Module
+        from lessons.models import Lesson
+
+        self.mod1 = Module.objects.create(course=self.course, title='Module One', order=1)
+        self.mod2 = Module.objects.create(course=self.course, title='Module Two', order=2)
+        self.les1 = Lesson.objects.create(course=self.course, module=self.mod1, title='Lecture 1', order=1)
+        self.les2 = Lesson.objects.create(course=self.course, module=self.mod2, title='Lecture 2', order=2)
+
+    def test_course_detail_shows_module_and_lecture_delete_controls_only_for_manager(self):
+        self.client.force_login(self.instructor)
+        res = self.client.get(reverse('courses:course_detail', args=[self.course.slug]))
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'Delete Module')
+        self.assertContains(res, reverse('courses:module_delete', args=[self.course.slug, self.mod1.id]))
+        self.assertContains(res, reverse('lessons:lesson_delete', args=[self.course.slug, self.les1.id]))
+        self.assertContains(res, reverse('lessons:lesson_update', args=[self.course.slug, self.les1.id]))
+
+        self.client.force_login(self.student)
+        stud_res = self.client.get(reverse('courses:course_detail', args=[self.course.slug]))
+        self.assertNotContains(stud_res, 'Delete Module')
+        self.assertNotContains(stud_res, reverse('lessons:lesson_delete', args=[self.course.slug, self.les1.id]))
+
+    def test_delete_module_authorization_and_lecture_handling(self):
+        from courses.models import Module
+        from lessons.models import Lesson
+
+        del_url_1 = reverse('courses:module_delete', args=[self.course.slug, self.mod1.id])
+        del_url_2 = reverse('courses:module_delete', args=[self.course.slug, self.mod2.id])
+
+        # Non-owning instructor and student cannot delete module
+        for actor in (self.other_instructor, self.student):
+            self.client.force_login(actor)
+            self.assertEqual(self.client.post(del_url_1).status_code, 302)
+            self.assertTrue(Module.objects.filter(pk=self.mod1.id).exists())
+
+        # Owning instructor deletes mod1 keeping les1 unassigned
+        self.client.force_login(self.instructor)
+        self.assertEqual(self.client.get(del_url_1).status_code, 200)
+        self.assertEqual(self.client.post(del_url_1).status_code, 302)
+        self.assertFalse(Module.objects.filter(pk=self.mod1.id).exists())
+        self.les1.refresh_from_db()
+        self.assertIsNone(self.les1.module)
+
+        # Owning instructor deletes mod2 along with its lecture les2
+        self.assertEqual(self.client.post(del_url_2, {'delete_contents': '1'}).status_code, 302)
+        self.assertFalse(Module.objects.filter(pk=self.mod2.id).exists())
+        self.assertFalse(Lesson.objects.filter(pk=self.les2.id).exists())
+
+    def test_bought_course_shows_curriculum_first_highlights_and_details_last(self):
+        self.course.description = (
+            'Full detailed overview paragraph explaining prerequisites and projects.\n'
+            'Course Modules:\n'
+            '1. Intro Point\n'
+            '2. Second Point'
+        )
+        self.course.what_you_will_learn = 'Master core concepts\nBuild real ML systems'
+        self.course.requirements = 'Basic Python knowledge'
+        self.course.save()
+
+        detail_url = reverse('courses:course_detail', args=[self.course.slug])
+
+        # Bought / enrolled student: Curriculum first, then Highlights, then Course Overview, then Reviews
+        self.client.force_login(self.student)
+        bought_html = self.client.get(detail_url).content.decode('utf-8')
+        self.assertLess(bought_html.index('id="curriculum-structure-card"'), bought_html.index('id="course-highlights-card"'))
+        self.assertLess(bought_html.index('id="course-highlights-card"'), bought_html.index('id="course-full-details"'))
+        self.assertLess(bought_html.index('id="course-full-details"'), bought_html.index('id="course-reviews-card"'))
+        self.assertIn('Master core concepts', bought_html)
+        self.assertIn('Full detailed overview paragraph explaining prerequisites and projects.', bought_html)
+
+        # Before buying (unenrolled visitor): Highlights & Course Overview at the top, then Curriculum, then Reviews
+        self.client.logout()
+        guest_html = self.client.get(detail_url).content.decode('utf-8')
+        self.assertLess(guest_html.index('id="course-highlights-card"'), guest_html.index('id="course-full-details"'))
+        self.assertLess(guest_html.index('id="course-full-details"'), guest_html.index('id="curriculum-structure-card"'))
+        self.assertLess(guest_html.index('id="curriculum-structure-card"'), guest_html.index('id="course-reviews-card"'))

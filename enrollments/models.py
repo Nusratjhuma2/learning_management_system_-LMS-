@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -109,3 +110,72 @@ class StudentBadge(models.Model):
 
     def __str__(self):
         return f"{self.student.username} - {self.badge.name}"
+
+
+class WithdrawalRequest(models.Model):
+    """Tracks student course withdrawal requests requiring instructor approval and refund."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending Instructor Acceptance'
+        INSTRUCTOR_APPROVED = 'instructor_approved', 'Instructor Accepted (Paid Admin)'
+        APPROVED = 'approved', 'Refunded & Completed'
+        REJECTED = 'rejected', 'Declined'
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='withdrawal_requests',
+    )
+    course = models.ForeignKey(
+        Course,
+        on_delete=models.CASCADE,
+        related_name='withdrawal_requests',
+    )
+    enrollment = models.ForeignKey(
+        Enrollment,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='withdrawal_requests',
+    )
+    order = models.ForeignKey(
+        'payments.Order',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='withdrawal_requests',
+    )
+    reason = models.TextField(blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    refund_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    instructor_paid_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    admin_share_refund = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    instructor_approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='instructor_approved_withdrawals',
+    )
+    instructor_approved_at = models.DateTimeField(null=True, blank=True)
+    instructor_note = models.TextField(blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='reviewed_withdrawals',
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"Withdrawal ({self.get_status_display()}): {self.student.username} <- {self.course.title}"

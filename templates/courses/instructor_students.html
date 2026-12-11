@@ -1,0 +1,92 @@
+{% extends 'base.html' %}
+
+{% block title %}Course-Wise Student List | LMS{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 pb-3 border-bottom">
+    <div>
+        <h2 class="h3 mb-1 text-dark fw-bold">Course-Wise Student Roster</h2>
+        <p class="text-muted small mb-0">
+            View enrolled students, learning progress, and enrollment status grouped by course.
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'dashboard:index' %}" class="btn btn-outline-dark btn-sm">
+            &larr; Back to Dashboard
+        </a>
+    </div>
+</div>
+
+<!-- Filter & Search Bar -->
+<div class="card border-0 shadow-sm rounded-3 p-3 mb-4 bg-white">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-md-5">
+            <label for="id_course_filter" class="form-label small fw-semibold text-dark mb-1">Filter by Course</label>
+            <select name="course" id="id_course_filter" class="form-select form-select-sm">
+                <option value="">All Courses ({{ all_managed_courses.count }})</option>
+                {% for c in all_managed_courses %}
+                    <option value="{{ c.slug }}" {% if selected_course_slug == c.slug %}selected{% endif %}>
+                        {{ c.title }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label for="id_student_search" class="form-label small fw-semibold text-dark mb-1">Search Student</label>
+            <input type="text" name="q" id="id_student_search" value="{{ search_query }}"
+                class="form-control form-control-sm" placeholder="Name, username, email, or student ID...">
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-dark btn-sm w-100">Filter</button>
+            {% if selected_course_slug or search_query %}
+                <a href="{% url 'courses:instructor_students' %}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            {% endif %}
+        </div>
+    </form>
+</div>
+
+<!-- Summary Bar -->
+<div class="d-flex flex-wrap gap-3 mb-4 small text-muted">
+    <span>Courses Shown: <strong class="text-dark">{{ course_sections|length }}</strong></span>
+    <span>&bull;</span>
+    <span>Total Enrolled Records: <strong class="text-dark">{{ total_enrollments }}</strong></span>
+</div>
+
+<!-- Course-Wise Student Sections -->
+{% for sec in course_sections %}
+    <div class="card border-0 shadow-sm rounded-3 mb-4 bg-white overflow-hidden">
+        <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+            <div>
+                <div class="d-flex align-items-center gap-2">
+                    <h5 class="fw-bold text-dark mb-0">
+                        <a href="{% url 'courses:course_detail' sec.course.slug %}" class="text-dark text-decoration-none">
+                            {{ sec.course.title }}
+                        </a>
+                    </h5>
+                    <span class="badge bg-light text-dark border">{{ sec.course.get_status_display }}</span>
+                </div>
+                <div class="text-muted small mt-1">
+                    {{ sec.total_enrolled }} Student{{ sec.total_enrolled|pluralize }}
+                    &bull; {{ sec.completed_count }} Completed
+                    &bull; Avg Progress: {{ sec.avg_progress }}%
+                    {% if sec.pending_withdrawal_count %}
+                        &bull; <span class="text-warning fw-semibold">{{ sec.pending_withdrawal_count }} Withdrawal Pending</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="{% url 'courses:course_students' sec.course.slug %}" class="btn btn-sm btn-outline-dark">
+                    Course Roster &rarr;
+                </a>
+            </div>
+        </div>
+        {% include 'courses/_student_roster_table.html' with students=sec.students %}
+    </div>
+{% empty %}
+    <div class="card border-0 shadow-sm rounded-3 p-5 text-center bg-white">
+        <h5 class="fw-bold text-dark mb-2">No Courses Found</h5>
+        <p class="text-muted small mb-3">Create a course to start enrolling students.</p>
+        <a href="{% url 'courses:course_create' %}" class="btn btn-dark btn-sm">+ Create Course</a>
+    </div>
+{% endfor %}
+{% endblock %}

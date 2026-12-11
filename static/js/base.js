@@ -406,13 +406,67 @@
         });
     }
 
-    /* ---- DECLARATIVE FORM CONFIRMATION, AUTO-SUBMIT & CLICKABLE CARDS ---- */
+    /* ---- PROCESSING LOADING POPUP & RESULT POPUP WINDOWS ---- */
+    function showModalSafe(modalEl) {
+        if (!modalEl) return;
+        if (window.bootstrap && window.bootstrap.Modal && typeof window.bootstrap.Modal.getOrCreateInstance === 'function') {
+            try {
+                window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                return;
+            } catch (err) {
+                // Fallback below
+            }
+        }
+        modalEl.classList.add('show');
+        modalEl.style.display = 'block';
+        modalEl.removeAttribute('aria-hidden');
+    }
+
+    function showProcessingPopupModal(title, message) {
+        var modalEl = document.getElementById('lmsProcessingModal');
+        if (!modalEl) return;
+        var titleEl = document.getElementById('lmsProcessingTitle');
+        var msgEl = document.getElementById('lmsProcessingMessage');
+        if (titleEl && title) titleEl.textContent = title;
+        if (msgEl && message) msgEl.textContent = message;
+        showModalSafe(modalEl);
+    }
+
+    function openPendingResultPopup() {
+        if (!document.querySelector) return;
+        var resultModal = document.querySelector('[data-popup-result="true"]');
+        if (resultModal) {
+            showModalSafe(resultModal);
+        }
+    }
+
+    if (document.readyState === 'loading' && document.addEventListener) {
+        document.addEventListener('DOMContentLoaded', openPendingResultPopup);
+    } else {
+        openPendingResultPopup();
+    }
+
+    /* ---- DECLARATIVE FORM CONFIRMATION, LOADING POPUP, AUTO-SUBMIT & CLICKABLE CARDS ---- */
     document.addEventListener('submit', function (e) {
         var form = e.target;
         if (!form || !form.getAttribute) return;
         var message = form.getAttribute('data-confirm');
         if (message && !window.confirm(message)) {
             e.preventDefault();
+            return;
+        }
+        if (form.getAttribute('data-processing-popup') === 'true') {
+            var procTitle = form.getAttribute('data-processing-title') || 'Processing Request...';
+            var procText = form.getAttribute('data-processing-text') || 'Please wait while we process your request.';
+            showProcessingPopupModal(procTitle, procText);
+            setTimeout(function () {
+                if (form.querySelectorAll) {
+                    form.querySelectorAll('button[type="submit"]').forEach(function (submitBtn) {
+                        submitBtn.disabled = true;
+                        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span><span>Processing...</span>';
+                    });
+                }
+            }, 0);
         }
     });
 

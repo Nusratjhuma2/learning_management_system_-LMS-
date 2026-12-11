@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.contrib.auth.models import AbstractUser
 from django.db import models
 
@@ -41,6 +42,7 @@ class User(AbstractUser):
     max_devices = models.PositiveIntegerField(default=2)
     xp_points = models.PositiveIntegerField(default=0)
     streak_days = models.PositiveIntegerField(default=0)
+    wallet_balance = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
 
     @property
     def full_address(self):

@@ -8,21 +8,26 @@
         <h2 class="h3 mb-1 text-dark fw-bold">Notifications</h2>
         <p class="text-muted small mb-0">System alerts, discussion replies, course updates, and announcements.</p>
     </div>
-    {% if notifications.exists %}
-        <a href="?action=mark_read" class="btn btn-outline-dark btn-sm">
-            Mark All as Read &check;
-        </a>
+    {% if newly_read_ids %}
+        <span class="badge bg-dark text-white px-3 py-2">
+            {{ newly_read_ids|length }} marked as read &check;
+        </span>
     {% endif %}
 </div>
 
 <div class="card border-0 shadow-sm rounded-3">
     <div class="list-group list-group-flush">
         {% for notif in notifications %}
-            <div class="list-group-item p-4 d-flex justify-content-between align-items-center {% if not notif.is_read %}bg-light{% endif %}">
+            <div class="list-group-item p-4 d-flex justify-content-between align-items-center {% if notif.id in newly_read_ids %}bg-light{% endif %}">
                 <div class="d-flex align-items-center gap-3">
-                    <span class="fs-4">{% if not notif.is_read %}&#128276;{% else %}&#9989;{% endif %}</span>
+                    <span class="fs-4">&#9989;</span>
                     <div>
-                        <div class="fw-bold text-dark small mb-1">{{ notif.title }}</div>
+                        <div class="fw-bold text-dark small mb-1">
+                            {{ notif.title }}
+                            {% if notif.id in newly_read_ids %}
+                                <span class="badge bg-primary ms-1" style="font-size: 0.65rem;">New</span>
+                            {% endif %}
+                        </div>
                         <span class="text-muted small" style="font-size: 0.75rem;">{{ notif.created_at|timesince }} ago</span>
                     </div>
                 </div>

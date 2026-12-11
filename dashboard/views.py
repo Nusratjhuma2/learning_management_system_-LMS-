@@ -24,7 +24,7 @@ from accounts.permissions import (
 from assignments.models import Assignment, AssignmentSubmission
 from courses.models import Course
 from discussions.models import DiscussionThread
-from enrollments.models import Certificate, Enrollment, StudentBadge
+from enrollments.models import Certificate, Enrollment, StudentBadge, WithdrawalRequest
 from payments.models import Order
 from quizzes.models import Quiz, QuizAttempt
 
@@ -100,12 +100,24 @@ def instructor_dashboard(request):
         status=AssignmentSubmission.Status.SUBMITTED,
     ).select_related('assignment', 'student', 'assignment__course')[:10]
 
-    # Revenue generated
+    # Revenue distribution breakdown (90% instructor / 10% admin)
     revenue_agg = Order.objects.filter(
         course__instructor=request.user,
         status=Order.Status.COMPLETED,
-    ).aggregate(total_revenue=Sum('final_amount'))
-    total_revenue = revenue_agg['total_revenue'] or 0
+    ).aggregate(
+        gross_revenue=Sum('final_amount'),
+        net_revenue=Sum('instructor_share_amount'),
+        admin_share_total=Sum('admin_share_amount'),
+    )
+    gross_revenue = revenue_agg['gross_revenue'] or 0
+    total_revenue = revenue_agg['net_revenue'] or 0
+    admin_share_total = revenue_agg['admin_share_total'] or 0
+
+    recent_purchases = (
+        Order.objects.filter(course__instructor=request.user)
+        .select_related('user', 'course', 'course__instructor')
+        .order_by('-created_at')[:10]
+    )
 
     # Unresolved discussion questions
     unresolved_questions = DiscussionThread.objects.filter(
@@ -118,12 +130,22 @@ def instructor_dashboard(request):
         quiz__course__instructor=request.user
     ).select_related('quiz', 'student')[:10]
 
+    # Pending & in-progress course withdrawal requests
+    pending_withdrawals = WithdrawalRequest.objects.filter(
+        course__instructor=request.user,
+        status__in=[WithdrawalRequest.Status.PENDING, WithdrawalRequest.Status.INSTRUCTOR_APPROVED],
+    ).select_related('student', 'course', 'order')
+
     return render(request, 'dashboard/instructor_dashboard.html', {
         'courses': courses,
         'pending_submissions': pending_submissions,
+        'gross_revenue': gross_revenue,
         'total_revenue': total_revenue,
+        'admin_share_total': admin_share_total,
+        'recent_purchases': recent_purchases,
         'unresolved_questions': unresolved_questions,
         'recent_quiz_attempts': recent_quiz_attempts,
+        'pending_withdrawals': pending_withdrawals,
     })
 
 
@@ -139,8 +161,14 @@ def admin_dashboard(request):
     total_users = User.objects.count()
     total_enrollments = Enrollment.objects.count()
     total_certificates = Certificate.objects.count()
-    revenue_agg = Order.objects.filter(status=Order.Status.COMPLETED).aggregate(total_vol=Sum('final_amount'))
+    revenue_agg = Order.objects.filter(status=Order.Status.COMPLETED).aggregate(
+        total_vol=Sum('final_amount'),
+        admin_net=Sum('admin_share_amount'),
+        instructor_payout=Sum('instructor_share_amount'),
+    )
     total_volume = revenue_agg['total_vol'] or 0
+    admin_net_revenue = revenue_agg['admin_net'] or 0
+    instructor_payout_total = revenue_agg['instructor_payout'] or 0
 
     # Live Security Feed
     security_logs = SecurityAuditLog.objects.select_related('user').order_by('-created_at')[:40]
@@ -234,13 +262,20 @@ def admin_dashboard(request):
     ).select_related('instructor').order_by('-enrollment_count')[:5]
 
     # --- Recent Orders (last 10) ---
-    recent_orders = Order.objects.select_related('user', 'course').order_by('-created_at')[:10]
+    recent_orders = Order.objects.select_related('user', 'course', 'course__instructor').order_by('-created_at')[:10]
+
+    # --- Withdrawal & Refund Queue ---
+    withdrawal_queue = WithdrawalRequest.objects.filter(
+        status__in=[WithdrawalRequest.Status.PENDING, WithdrawalRequest.Status.INSTRUCTOR_APPROVED]
+    ).select_related('student', 'course', 'course__instructor', 'order')[:10]
 
     return render(request, 'dashboard/admin_dashboard.html', {
         'total_users': total_users,
         'total_enrollments': total_enrollments,
         'total_certificates': total_certificates,
         'total_volume': total_volume,
+        'admin_net_revenue': admin_net_revenue,
+        'instructor_payout_total': instructor_payout_total,
         'security_logs': security_logs,
         'active_sessions': active_sessions,
         'all_courses': all_courses,
@@ -267,6 +302,7 @@ def admin_dashboard(request):
         # Tables
         'top_courses': top_courses,
         'recent_orders': recent_orders,
+        'withdrawal_queue': withdrawal_queue,
     })
 
 
@@ -308,8 +344,14 @@ def admin_dashboard_api(request):
     total_enrollments = Enrollment.objects.count()
     completed = Enrollment.objects.filter(is_completed=True).count()
     completion_rate = round((completed / total_enrollments * 100), 1) if total_enrollments > 0 else 0
-    revenue_agg = Order.objects.filter(status=Order.Status.COMPLETED).aggregate(total_vol=Sum('final_amount'))
+    revenue_agg = Order.objects.filter(status=Order.Status.COMPLETED).aggregate(
+        total_vol=Sum('final_amount'),
+        admin_net=Sum('admin_share_amount'),
+        instructor_payout=Sum('instructor_share_amount'),
+    )
     total_volume = float(revenue_agg['total_vol'] or 0)
+    admin_net_revenue = float(revenue_agg['admin_net'] or 0)
+    instructor_payout_total = float(revenue_agg['instructor_payout'] or 0)
 
     data = {
         'total_users': User.objects.count(),
@@ -321,6 +363,8 @@ def admin_dashboard_api(request):
         'active_courses': Course.objects.filter(status='published').count(),
         'pending_orders': Order.objects.filter(status=Order.Status.PENDING).count(),
         'total_volume': total_volume,
+        'admin_net_revenue': admin_net_revenue,
+        'instructor_payout_total': instructor_payout_total,
         'completion_rate': completion_rate,
         'active_sessions': ActiveUserSession.objects.count(),
     }

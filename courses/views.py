@@ -1,3 +1,5 @@
+import json
+import re
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db.models import Avg, Count, Max, Q
@@ -12,11 +14,43 @@ from accounts.permissions import (
     is_instructor_user,
     is_student_user,
 )
-from enrollments.models import Enrollment
+from enrollments.models import Enrollment, WithdrawalRequest
+from lessons.models import Lesson, LessonProgress
 from payments.models import Order
 from .forms import CourseForm
 from .models import Category, Course, CoursePrerequisite, CourseReview, Module, Wishlist
 from .services.curriculum import build_course_curriculum_state
+
+
+def _extract_course_highlights(course, max_points=6):
+    """Extract concise highlight bullet points from a course's outcomes or description."""
+    def _clean_line(raw):
+        return re.sub(r'^(?:\d+[.)]\s*|[-•*✓✔]+\s*)', '', raw or '').strip()
+
+    raw_outcomes = (course.what_you_will_learn or '').strip()
+    if raw_outcomes:
+        points = [_clean_line(ln) for ln in raw_outcomes.splitlines()]
+        points = [p for p in points if p]
+        if points:
+            return points[:max_points], len(points) > max_points
+
+    raw_desc = (course.description or '').strip()
+    if raw_desc:
+        bullet_lines = []
+        for ln in raw_desc.splitlines():
+            stripped = ln.strip()
+            if re.match(r'^(?:\d+[.)]|[-•*✓✔])\s+\S', stripped):
+                cleaned = _clean_line(stripped)
+                if cleaned:
+                    bullet_lines.append(cleaned)
+        if bullet_lines:
+            return bullet_lines[:max_points], True
+
+        sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', raw_desc) if s.strip()]
+        if sentences:
+            return sentences[:min(max_points, 4)], len(sentences) > 4
+
+    return [], False
 
 
 def _get_purchased_or_enrolled_course_ids(user):
@@ -220,6 +254,7 @@ def course_detail(request, slug):
     is_enrolled = False
     has_purchased = False
     is_in_wishlist = False
+    pending_withdrawal = None
     prereqs_satisfied = True
     unmet_prereqs = []
 
@@ -229,6 +264,12 @@ def course_detail(request, slug):
             user=request.user, course=course, status=Order.Status.COMPLETED
         ).exists()
         is_in_wishlist = Wishlist.objects.filter(student=request.user, course=course).exists()
+        if is_enrolled:
+            pending_withdrawal = WithdrawalRequest.objects.filter(
+                student=request.user,
+                course=course,
+                status__in=[WithdrawalRequest.Status.PENDING, WithdrawalRequest.Status.INSTRUCTOR_APPROVED],
+            ).first()
 
         # Check prerequisites status for current student
         for p in course.prerequisite_requirements.select_related('required_course').all():
@@ -240,6 +281,18 @@ def course_detail(request, slug):
     prerequisites = course.prerequisite_requirements.select_related('required_course').all()
     curriculum = build_course_curriculum_state(course, request.user)
     next_module_order = (modules.aggregate(max_order=Max('order'))['max_order'] or 0) + 1
+    course_highlights, has_more_highlights = _extract_course_highlights(course)
+
+    short_video_lessons = {}
+    for sec in curriculum.get('sections', []):
+        for les in sec.get('lessons', []):
+            if les.get('has_video') and les.get('is_unlocked'):
+                short_video_lessons[str(les['id'])] = {
+                    'qualities': les.get('video_qualities') or [],
+                    'transcriptCues': les.get('transcript_cues') or [],
+                    'transcriptDurationSeconds': les.get('transcript_duration_seconds') or 0,
+                    'durationSeconds': les.get('duration_seconds') or 0,
+                }
 
     return render(
         request,
@@ -250,10 +303,12 @@ def course_detail(request, slug):
             'standalone_lessons': standalone_lessons,
             'standalone_quizzes': standalone_quizzes,
             'curriculum': curriculum,
+            'short_video_lessons_json': json.dumps(short_video_lessons),
             'next_module_order': next_module_order,
             'is_enrolled': is_enrolled,
             'has_purchased': has_purchased,
             'is_in_wishlist': is_in_wishlist,
+            'pending_withdrawal': pending_withdrawal,
             'reviews': reviews[:10],
             'reviews_count': reviews_count,
             'avg_rating': round(avg_rating, 1),
@@ -261,6 +316,8 @@ def course_detail(request, slug):
             'prerequisites': prerequisites,
             'prereqs_satisfied': prereqs_satisfied,
             'unmet_prereqs': unmet_prereqs,
+            'course_highlights': course_highlights,
+            'has_more_highlights': has_more_highlights,
             'is_admin': is_admin,
             'is_instructor': is_instructor,
             'is_student': is_student,
@@ -307,6 +364,47 @@ def module_create(request, slug):
     )
     messages.success(request, f"Module '{title}' added to curriculum.")
     return redirect('courses:course_detail', slug=course.slug)
+
+
+@login_required
+def module_delete(request, slug, module_id):
+    """Delete an individual curriculum module (with option to keep or delete its lectures)."""
+    course = get_object_or_404(Course, slug=slug)
+    module = get_object_or_404(Module, pk=module_id, course=course)
+    if not is_course_manager(request.user, course):
+        return deny_role_redirect(
+            request,
+            "Permission denied. Only the course instructor or an administrator can delete modules.",
+            'courses:course_detail',
+            slug=course.slug,
+        )
+
+    lessons_count = module.lessons.count()
+    quizzes_count = module.quizzes.count()
+    assignments_count = module.assignments.count()
+
+    if request.method == 'POST':
+        mod_title = module.title
+        delete_contents = request.POST.get('delete_contents') == '1'
+        if delete_contents:
+            module.lessons.all().delete()
+        module.delete()
+        if delete_contents and lessons_count:
+            messages.info(
+                request,
+                f"Module '{mod_title}' and its {lessons_count} lecture(s) were deleted.",
+            )
+        else:
+            messages.info(request, f"Module '{mod_title}' deleted successfully.")
+        return redirect('courses:course_detail', slug=course.slug)
+
+    return render(request, 'courses/module_confirm_delete.html', {
+        'course': course,
+        'module': module,
+        'lessons_count': lessons_count,
+        'quizzes_count': quizzes_count,
+        'assignments_count': assignments_count,
+    })
 
 
 @login_required
@@ -449,9 +547,147 @@ def toggle_course_block(request, slug):
     course = get_object_or_404(Course, slug=slug)
     course.is_blocked = not course.is_blocked
     course.save()
+    
 
     state = "BLOCKED" if course.is_blocked else "UNBLOCKED"
     messages.success(request, f"Course '{course.title}' has been {state} by administration.")
 
     next_url = request.POST.get('next') or request.META.get('HTTP_REFERER') or 'dashboard:admin_dashboard'
     return redirect(next_url)
+
+
+def _build_course_student_sections(courses, search_query=''):
+    """Build course-grouped student enrollment rows without N+1 queries."""
+    course_list_items = list(courses)
+    if not course_list_items:
+        return []
+
+    course_ids = [c.id for c in course_list_items]
+    enrollments_qs = (
+        Enrollment.objects.filter(course_id__in=course_ids)
+        .select_related('student', 'course')
+        .order_by('-enrolled_at')
+    )
+    if search_query:
+        enrollments_qs = enrollments_qs.filter(
+            Q(student__username__icontains=search_query)
+            | Q(student__first_name__icontains=search_query)
+            | Q(student__last_name__icontains=search_query)
+            | Q(student__email__icontains=search_query)
+            | Q(student__student_id__icontains=search_query)
+        )
+
+    total_lessons_map = {
+        row['course_id']: row['cnt']
+        for row in Lesson.objects.filter(course_id__in=course_ids)
+        .values('course_id')
+        .annotate(cnt=Count('id'))
+    }
+    completed_lessons_map = {
+        (row['student_id'], row['lesson__course_id']): row['cnt']
+        for row in LessonProgress.objects.filter(lesson__course_id__in=course_ids, is_completed=True)
+        .values('student_id', 'lesson__course_id')
+        .annotate(cnt=Count('id'))
+    }
+    pending_withdrawal_pairs = set(
+        WithdrawalRequest.objects.filter(
+            course_id__in=course_ids,
+            status__in=[WithdrawalRequest.Status.PENDING, WithdrawalRequest.Status.INSTRUCTOR_APPROVED],
+        ).values_list('student_id', 'course_id')
+    )
+    orders_map = {}
+    for order in Order.objects.filter(
+        course_id__in=course_ids,
+        status=Order.Status.COMPLETED,
+    ).order_by('created_at'):
+        orders_map[(order.user_id, order.course_id)] = order
+
+    grouped = {cid: [] for cid in course_ids}
+    for enr in enrollments_qs:
+        total_lessons = total_lessons_map.get(enr.course_id, 0)
+        completed_lessons = completed_lessons_map.get((enr.student_id, enr.course_id), 0)
+        grouped[enr.course_id].append({
+            'enrollment': enr,
+            'student': enr.student,
+            'completed_lessons': completed_lessons,
+            'total_lessons': total_lessons,
+            'progress_percent': enr.get_progress_percentage(),
+            'pending_withdrawal': (enr.student_id, enr.course_id) in pending_withdrawal_pairs,
+            'order': orders_map.get((enr.student_id, enr.course_id)),
+        })
+
+    sections = []
+    for course in course_list_items:
+        rows = grouped.get(course.id, [])
+        total_enrolled = len(rows)
+        completed_count = sum(1 for r in rows if r['enrollment'].is_completed)
+        pending_withdrawal_count = sum(1 for r in rows if r['pending_withdrawal'])
+        avg_progress = round(sum(r['progress_percent'] for r in rows) / total_enrolled, 1) if total_enrolled else 0
+        sections.append({
+            'course': course,
+            'total_lessons': total_lessons_map.get(course.id, 0),
+            'students': rows,
+            'total_enrolled': total_enrolled,
+            'completed_count': completed_count,
+            'pending_withdrawal_count': pending_withdrawal_count,
+            'avg_progress': avg_progress,
+        })
+    return sections
+
+
+@login_required
+def instructor_students(request):
+    """Course-wise student enrollment roster for the logged-in instructor (or all courses for admin)."""
+    is_admin = is_admin_user(request.user)
+    is_instructor = is_instructor_user(request.user)
+    if not (is_admin or is_instructor):
+        return deny_role_redirect(
+            request,
+            "Only instructors and administrators can view enrolled student lists.",
+        )
+
+    all_managed_courses = (
+        Course.objects.all() if is_admin else Course.objects.filter(instructor=request.user)
+    ).select_related('category', 'instructor').order_by('title')
+
+    selected_course_slug = request.GET.get('course', '').strip()
+    search_query = request.GET.get('q', '').strip()
+
+    filtered_courses = all_managed_courses
+    if selected_course_slug:
+        filtered_courses = filtered_courses.filter(slug=selected_course_slug)
+
+    course_sections = _build_course_student_sections(filtered_courses, search_query=search_query)
+    total_enrollments = sum(sec['total_enrolled'] for sec in course_sections)
+
+    return render(request, 'courses/instructor_students.html', {
+        'course_sections': course_sections,
+        'all_managed_courses': all_managed_courses,
+        'selected_course_slug': selected_course_slug,
+        'search_query': search_query,
+        'total_enrollments': total_enrollments,
+        'is_admin': is_admin,
+    })
+
+
+@login_required
+def course_students(request, slug):
+    """Enrolled student list for a single course (course instructor or admin only)."""
+    course = get_object_or_404(Course.objects.select_related('category', 'instructor'), slug=slug)
+    if not is_course_manager(request.user, course):
+        return deny_role_redirect(
+            request,
+            "Permission denied. You can only view enrolled students for courses you teach.",
+            'courses:course_detail',
+            slug=course.slug,
+        )
+
+    search_query = request.GET.get('q', '').strip()
+    sections = _build_course_student_sections([course], search_query=search_query)
+    section = sections[0]
+
+    return render(request, 'courses/course_students.html', {
+        'course': course,
+        'section': section,
+        'search_query': search_query,
+    })

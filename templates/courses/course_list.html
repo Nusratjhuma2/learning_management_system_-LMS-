@@ -212,7 +212,7 @@
                                             🎁 Enroll Free
                                         </a>
                                         {% else %}
-                                        <a href="{% url 'payments:checkout' course.slug %}"
+                                        <a href="{% url 'payments:checkout' course.slug %}?fresh=1"
                                             class="btn btn-primary btn-sm px-4" style="font-size:0.82rem;font-weight:600;">
                                             Purchase &rarr;
                                         </a>
@@ -437,7 +437,7 @@
                                 class="btn btn-primary btn-sm py-1 px-2 text-nowrap"
                                 style="font-size:0.68rem;border-radius:6px;">Enroll</a>
                             {% else %}
-                            <a href="{% url 'payments:checkout' course.slug %}"
+                            <a href="{% url 'payments:checkout' course.slug %}?fresh=1"
                                 class="btn btn-primary btn-sm py-1 px-2 text-nowrap"
                                 style="font-size:0.68rem;border-radius:6px;">Purchase &rarr;</a>
                             {% endif %}

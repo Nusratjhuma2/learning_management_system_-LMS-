@@ -1,0 +1,243 @@
+{% extends 'base.html' %}
+
+{% block title %}Withdrawal &amp; Refund Requests | LMS{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 pb-3 border-bottom">
+    <div>
+        <h2 class="h3 mb-1 text-dark fw-bold">Two-Stage Withdrawal &amp; Refund Queue</h2>
+        <p class="text-muted small mb-0">
+            <strong>Policy:</strong> Student pays Admin (100%) &rarr; 90% sent to Instructor &rarr; On refund, Instructor first accepts &amp; pays 90% back to Admin &rarr; Admin refunds 100% to the student.
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'payments:refund_list' %}" class="btn btn-outline-dark btn-sm">
+            SSLCommerz Refunds
+        </a>
+        <a href="{% url 'dashboard:index' %}" class="btn btn-outline-dark btn-sm">
+            &larr; Back to Dashboard
+        </a>
+    </div>
+</div>
+
+<!-- Stage 1: Pending Instructor Acceptance -->
+<div class="card border-0 shadow-sm rounded-3 mb-4 bg-white">
+    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+        <div>
+            <h5 class="fw-bold text-dark mb-0">Stage 1: Pending Instructor Acceptance</h5>
+            <small class="text-muted">First the course instructor must accept the refund and return their 90% share to Admin.</small>
+        </div>
+        <span class="badge bg-warning text-dark">{{ pending_requests.count }} Pending</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase text-secondary" style="font-size: 0.725rem;">
+                <tr>
+                    <th class="ps-4">Student</th>
+                    <th>Course / Lecturer</th>
+                    <th>Split (90% / 10%)</th>
+                    <th>Reason</th>
+                    <th>Requested</th>
+                    <th class="text-end pe-4">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for req in pending_requests %}
+                    <tr>
+                        <td class="ps-4">
+                            <div class="fw-bold text-dark">{{ req.student.get_full_name|default:req.student.username }}</div>
+                            <div class="text-muted" style="font-size: 0.75rem;">{{ req.student.email }}</div>
+                        </td>
+                        <td>
+                            <a href="{% url 'courses:course_detail' req.course.slug %}" class="fw-semibold text-dark text-decoration-none">
+                                {{ req.course.title }}
+                            </a>
+                            <div class="text-muted" style="font-size: 0.72rem;">
+                                Lecturer: {{ req.course.instructor.get_full_name|default:req.course.instructor.username }}
+                            </div>
+                        </td>
+                        <td>
+                            {% if req.refund_amount > 0 %}
+                                <span class="fw-bold text-dark">Total: ${{ req.refund_amount }}</span>
+                                <div class="text-muted" style="font-size: 0.72rem;">
+                                    Instructor Pays Admin (90%): <strong class="text-dark">${{ req.instructor_paid_amount }}</strong>
+                                </div>
+                                {% if req.order %}
+                                    <div class="text-muted font-monospace" style="font-size: 0.7rem;">{{ req.order.order_id }}</div>
+                                {% endif %}
+                            {% else %}
+                                <span class="badge bg-light text-secondary border">Free</span>
+                            {% endif %}
+                        </td>
+                        <td style="max-width: 220px;">
+                            {% if req.reason %}
+                                <span class="text-dark">{{ req.reason|truncatechars:120 }}</span>
+                            {% else %}
+                                <span class="text-muted fst-italic">No reason provided</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-muted">{{ req.created_at|date:"M d, Y - H:i" }}</td>
+                        <td class="text-end pe-4">
+                            {% if request.user == req.course.instructor or req.refund_amount == 0 %}
+                                <div class="d-inline-flex gap-2">
+                                    <form method="post"
+                                          action="{% url 'enrollments:approve_withdrawal' req.pk %}"
+                                          data-processing-popup="true"
+                                          data-processing-title="{% if req.refund_amount > 0 %}Accepting Refund &amp; Paying Admin{% else %}Accepting Withdrawal Request{% endif %}"
+                                          data-processing-text="{% if req.refund_amount > 0 %}Remitting 90% share (${{ req.instructor_paid_amount }}) to Admin and notifying Admin...{% else %}Approving withdrawal and removing student from the course...{% endif %}">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-dark">
+                                            {% if req.refund_amount > 0 %}Accept &amp; Pay Admin (${{ req.instructor_paid_amount }}){% else %}Accept{% endif %}
+                                        </button>
+                                    </form>
+                                    <form method="post"
+                                          action="{% url 'enrollments:reject_withdrawal' req.pk %}"
+                                          data-processing-popup="true"
+                                          data-processing-title="Declining Withdrawal Request"
+                                          data-processing-text="Updating withdrawal status and notifying the student...">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                                            Decline
+                                        </button>
+                                    </form>
+                                </div>
+                            {% else %}
+                                <span class="badge bg-light text-dark border">Waiting for Instructor Acceptance</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center py-4 text-muted">
+                            No pending withdrawal requests awaiting instructor acceptance.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Stage 2: Instructor Accepted & Remitted -> Admin Final Refund to Student -->
+<div class="card border-0 shadow-sm rounded-3 mb-4 bg-white">
+    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+        <div>
+            <h5 class="fw-bold text-dark mb-0">Stage 2: Instructor Paid Admin &mdash; Ready for Student Refund</h5>
+            <small class="text-muted">Instructor has remitted their 90% share to Admin. Admin now refunds 100% back to the student's account.</small>
+        </div>
+        <span class="badge bg-dark text-white">{{ awaiting_admin_requests.count }} Ready</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase text-secondary" style="font-size: 0.725rem;">
+                <tr>
+                    <th class="ps-4">Student</th>
+                    <th>Course</th>
+                    <th>Instructor Paid Admin</th>
+                    <th>Total Student Refund</th>
+                    <th>Accepted At</th>
+                    <th class="text-end pe-4">Admin Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for req in awaiting_admin_requests %}
+                    <tr>
+                        <td class="ps-4">
+                            <div class="fw-bold text-dark">{{ req.student.get_full_name|default:req.student.username }}</div>
+                            <div class="text-muted" style="font-size: 0.75rem;">{{ req.student.email }}</div>
+                        </td>
+                        <td>
+                            <a href="{% url 'courses:course_detail' req.course.slug %}" class="fw-semibold text-dark text-decoration-none">
+                                {{ req.course.title }}
+                            </a>
+                        </td>
+                        <td>
+                            <span class="badge bg-success text-white">&check; Paid ${{ req.instructor_paid_amount }}</span>
+                        </td>
+                        <td class="fw-bold text-dark">
+                            ${{ req.refund_amount }}
+                            {% if req.order %}
+                                <div class="text-muted font-monospace" style="font-size: 0.7rem;">{{ req.order.order_id }}</div>
+                            {% endif %}
+                        </td>
+                        <td class="text-muted">{{ req.instructor_approved_at|date:"M d, Y - H:i" }}</td>
+                        <td class="text-end pe-4">
+                            {% if is_admin %}
+                                <form method="post"
+                                      action="{% url 'enrollments:admin_refund_withdrawal' req.pk %}"
+                                      data-processing-popup="true"
+                                      data-processing-title="Refunding Student Account"
+                                      data-processing-text="Issuing ${{ req.refund_amount }} refund from Admin account to {{ req.student.username }} and removing enrollment...">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-primary">
+                                        Refund Student Account (${{ req.refund_amount }})
+                                    </button>
+                                </form>
+                            {% else %}
+                                <span class="badge bg-light text-dark border">Paid Admin &mdash; Awaiting Admin Refund</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center py-4 text-muted">
+                            No withdrawals currently awaiting Admin final refund.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Processed History -->
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white border-bottom py-3">
+        <h5 class="fw-bold text-dark mb-0">Processed Withdrawal History</h5>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase text-secondary" style="font-size: 0.725rem;">
+                <tr>
+                    <th class="ps-4">Student</th>
+                    <th>Course</th>
+                    <th>Status</th>
+                    <th>Refunded</th>
+                    <th>Reviewed By</th>
+                    <th class="pe-4">Reviewed At</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for req in reviewed_requests %}
+                    <tr>
+                        <td class="ps-4 fw-semibold text-dark">{{ req.student.get_full_name|default:req.student.username }}</td>
+                        <td>{{ req.course.title }}</td>
+                        <td>
+                            {% if req.status == 'approved' %}
+                                <span class="badge bg-success text-white">Refunded &amp; Removed</span>
+                            {% else %}
+                                <span class="badge bg-secondary text-white">Declined</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if req.status == 'approved' and req.refund_amount > 0 %}
+                                <span class="fw-bold text-dark">${{ req.refund_amount }}</span>
+                            {% else %}
+                                <span class="text-muted">$0.00</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-muted">{{ req.reviewed_by.username|default:"—" }}</td>
+                        <td class="pe-4 text-muted">{{ req.reviewed_at|date:"M d, Y - H:i" }}</td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center py-4 text-muted">
+                            No processed withdrawal requests yet.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

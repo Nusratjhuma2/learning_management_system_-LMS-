@@ -1,0 +1,116 @@
+<!-- Interactive Clickable & Timeline-Synced Transcript Panel -->
+<div id="lms-transcript-panel" class="card border rounded-3 mb-4 shadow-sm {% if is_student %}lms-student-side-transcript{% endif %}">
+    <div class="card-header bg-light d-flex flex-wrap align-items-center justify-content-between gap-2 py-2.5 px-3">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="fw-bold text-dark small">Interactive Lecture Transcript</span>
+            <span id="transcript-cue-count" class="badge bg-white text-dark border">{{ transcript_segments|length }} lines</span>
+            <span id="transcript-span-badge" class="badge bg-dark text-white">
+                {% if lesson.transcript_duration_seconds %}
+                    Length: {{ lesson.transcript_duration_seconds }}s
+                {% elif lesson.duration_seconds %}
+                    Length: {{ lesson.duration_seconds }}s
+                {% else %}
+                    Auto Length
+                {% endif %}
+            </span>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            {% if is_instructor_or_admin %}
+                <button type="button"
+                        id="btn-open-upload-transcript-modal"
+                        class="btn btn-dark btn-sm"
+                        data-bs-toggle="modal"
+                        data-bs-target="#uploadTranscriptModal">
+                    &#8682; Upload Transcript (Popup)
+                </button>
+            {% endif %}
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="chk-transcript-sync" checked>
+                <label class="form-check-label small text-secondary" for="chk-transcript-sync">Sync video to transcript length</label>
+            </div>
+        </div>
+    </div>
+
+    <div class="card-body p-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <p class="text-muted small mb-0">Click any line to jump playback.</p>
+            <input type="search" id="input-transcript-search" class="form-control form-control-sm lms-transcript-search"
+                   placeholder="Search transcript..." aria-label="Search transcript">
+        </div>
+        <div id="transcript-cue-list" class="lms-transcript-list d-flex flex-column gap-1">
+            {% for seg in transcript_segments %}
+                <button type="button"
+                        class="transcript-cue-item w-100 text-start border-0 rounded-2 px-3 py-2 d-flex align-items-start"
+                        data-cue-id="{{ seg.id|default:forloop.counter }}"
+                        data-start="{{ seg.start_seconds }}"
+                        data-end="{{ seg.end_seconds }}">
+                    <span class="small text-dark">{{ seg.text }}</span>
+                </button>
+            {% empty %}
+                <div class="text-muted small p-3 bg-light rounded-2 border">
+                    No timed transcript lines generated yet.
+                </div>
+            {% endfor %}
+        </div>
+
+        {% if is_instructor_or_admin %}
+            <div class="mt-3 pt-3 border-top">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <span class="fw-bold small text-dark">Upload Video Transcript &amp; Sync with Video</span>
+                    <span id="transcript-gen-feedback" class="small text-muted"></span>
+                </div>
+
+                <!-- Dual Status Alerts: Upload Done + Synchronized Upload Done -->
+                <div id="transcript-status-alerts" class="d-flex flex-column gap-2 mb-2 d-none">
+                    <div id="transcript-upload-alert" class="alert alert-info py-2 px-3 small mb-0 d-none" role="alert"></div>
+                    <div id="transcript-sync-alert" class="alert alert-success py-2 px-3 small mb-0 d-none" role="alert"></div>
+                </div>
+
+                <div class="p-3 bg-light rounded-2 border mb-2">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                        <label for="transcript-file-input" class="form-label small fw-semibold text-dark mb-0">
+                            Upload Transcript / Subtitle File (<code>.vtt</code>, <code>.srt</code>, <code>.txt</code>)
+                        </label>
+                        <button type="button"
+                                class="btn btn-outline-dark btn-sm py-0 px-2"
+                                data-bs-toggle="modal"
+                                data-bs-target="#uploadTranscriptModal">
+                            Open Upload Popup
+                        </button>
+                    </div>
+                    <div class="input-group input-group-sm">
+                        <input type="file" id="transcript-file-input" class="form-control" accept=".vtt,.srt,.txt">
+                        <button type="button" id="btn-upload-transcript" class="btn btn-dark">
+                            Upload &amp; Sync Video
+                        </button>
+                    </div>
+                    <div id="inline-transcript-progress-wrap" class="progress mt-2 d-none lms-upload-progress">
+                        <div id="inline-transcript-progress-bar" class="progress-bar bg-dark" role="progressbar" aria-valuemin="0" aria-valuemax="100">0%</div>
+                    </div>
+                </div>
+                <textarea id="transcript-source-input"
+                          class="form-control form-control-sm mb-2"
+                          rows="3"
+                          placeholder="Or paste WebVTT, SRT, [mm:ss] lines, or plain lecture text to sync cues with the video...">{{ lesson.text_content }}</textarea>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="input-group input-group-sm w-auto">
+                        <span class="input-group-text">Sync Length (sec)</span>
+                        <input type="number"
+                               id="transcript-target-length"
+                               class="form-control"
+                               min="5"
+                               step="1"
+                               value="{{ lesson.transcript_duration_seconds|default:lesson.duration_seconds|default:'' }}"
+                               placeholder="Auto">
+                    </div>
+                    <button type="button" id="btn-generate-transcript" class="btn btn-sm btn-dark">
+                        Sync Text with Video
+                    </button>
+                    <button type="button" id="btn-generate-outline-transcript" class="btn btn-sm btn-outline-secondary">
+                        Auto-Generate Outline
+                    </button>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>

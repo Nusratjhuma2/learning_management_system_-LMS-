@@ -2,6 +2,7 @@ import json
 import mimetypes
 import os
 import re
+import sys
 from pathlib import Path
 
 from django.conf import settings
@@ -29,6 +30,8 @@ from .services.hls_transcoder import (
     ALLOWED_QUALITIES,
     get_cdn_media_url,
     get_private_media_root,
+    prepare_lesson_stream_metadata,
+    start_background_transcode,
     transcode_lesson_video,
 )
 from .services.transcript_generator import generate_lesson_transcript
@@ -90,10 +93,13 @@ def lesson_detail(request, course_slug, pk):
     if lesson.raw_video and lesson.transcode_status == Lesson.TranscodeStatus.NONE and not lesson.hls_playlist_relpath:
         transcode_lesson_video(lesson)
 
-    # Auto-generate timestamped transcript cues if lesson has text_content and no cues yet
+    # Auto-generate timestamped transcript cues if missing for text/video lessons
     transcript_segments = list(lesson.transcript_segments.all())
-    if not transcript_segments and lesson.text_content.strip():
-        transcript_segments = generate_lesson_transcript(lesson)
+    if not transcript_segments and (lesson.text_content.strip() or lesson.raw_video or lesson.is_embed_video):
+        transcript_segments = generate_lesson_transcript(
+            lesson,
+            create_default=bool(lesson.raw_video or lesson.is_embed_video),
+        )
 
     # Generate signed token for HLS & protected stream playback
     signer = get_hls_signer()
@@ -577,21 +583,30 @@ def lesson_save_note_api(request, lesson_id):
 @require_POST
 def generate_transcript_api(request, lesson_id):
     """
-    Generate or update timestamped transcript cues for a lesson and sync
-    transcript duration length with the custom web player.
+    Generate or update timestamped transcript cues for a lesson (via JSON or uploaded
+    transcript file) and sync transcript duration length with the custom web player.
     """
     lesson = get_object_or_404(Lesson.objects.select_related('course'), pk=lesson_id)
     if not is_course_manager(request.user, lesson.course):
         return JsonResponse({'status': 'forbidden', 'message': 'Permission denied.'}, status=403)
 
-    try:
-        data = json.loads(request.body) if request.body else {}
-    except (ValueError, TypeError):
-        return JsonResponse({'status': 'error', 'message': 'Invalid JSON payload.'}, status=400)
+    uploaded_file = request.FILES.get('transcript_file')
+    if uploaded_file or request.POST:
+        data = request.POST
+        raw_text = data.get('raw_text')
+        if uploaded_file:
+            raw_text = uploaded_file.read().decode('utf-8-sig', errors='replace').strip()
+        create_default = str(data.get('create_default', '')).lower() in ('1', 'true', 'yes')
+        raw_target = data.get('target_duration_seconds')
+    else:
+        try:
+            data = json.loads(request.body) if request.body else {}
+        except (ValueError, TypeError):
+            return JsonResponse({'status': 'error', 'message': 'Invalid JSON payload.'}, status=400)
+        raw_text = data.get('raw_text')
+        create_default = bool(data.get('create_default', False))
+        raw_target = data.get('target_duration_seconds')
 
-    raw_text = data.get('raw_text')
-    create_default = bool(data.get('create_default', False))
-    raw_target = data.get('target_duration_seconds')
     target_duration = None
     if raw_target not in (None, ''):
         try:
@@ -607,7 +622,7 @@ def generate_transcript_api(request, lesson_id):
     )
     if not segments:
         return JsonResponse(
-            {'status': 'empty', 'message': 'Provide transcript text or enable auto-outline generation.'},
+            {'status': 'empty', 'message': 'Provide a transcript file, transcript text, or enable auto-outline generation.'},
             status=400,
         )
 
@@ -615,6 +630,7 @@ def generate_transcript_api(request, lesson_id):
         'status': 'ok',
         'transcript_duration_seconds': lesson.transcript_duration_seconds,
         'duration_seconds': lesson.duration_seconds,
+        'text_content': lesson.text_content,
         'cues': [
             {
                 'id': seg.id,
@@ -626,6 +642,84 @@ def generate_transcript_api(request, lesson_id):
             }
             for seg in segments
         ],
+    })
+
+
+def _apply_lesson_media_and_transcript(lesson, form, files, force_transcode=False):
+    """Persist uploaded transcript text, configure instant stream + background HLS, and sync transcript cues."""
+    uploaded_transcript = form.cleaned_data.get('transcript_file')
+    transcript_raw = None
+    if uploaded_transcript:
+        transcript_raw = uploaded_transcript.read().decode('utf-8-sig', errors='replace').strip()
+        if transcript_raw:
+            lesson.text_content = transcript_raw
+    lesson.save()
+
+    if force_transcode or (lesson.raw_video and lesson.transcode_status == Lesson.TranscodeStatus.NONE):
+        if lesson.raw_video:
+            prepare_lesson_stream_metadata(lesson)
+            if 'test' in sys.argv or getattr(settings, 'SYNC_VIDEO_TRANSCODE', False):
+                transcode_lesson_video(lesson)
+            else:
+                start_background_transcode(lesson.id)
+
+    sync_seconds = form.cleaned_data.get('transcript_sync_seconds')
+    if transcript_raw or lesson.text_content.strip() or lesson.raw_video or lesson.is_embed_video:
+        generate_lesson_transcript(
+            lesson,
+            raw_text=transcript_raw,
+            target_duration_seconds=sync_seconds,
+            create_default=bool(lesson.raw_video or lesson.is_embed_video),
+        )
+
+
+@login_required
+@require_POST
+def upload_lesson_video_api(request, lesson_id):
+    """Upload a direct video file or attach a video URL to a lesson with instant stream readiness."""
+    lesson = get_object_or_404(Lesson.objects.select_related('course'), pk=lesson_id)
+    if not is_course_manager(request.user, lesson.course):
+        return JsonResponse({'status': 'forbidden', 'message': 'Permission denied.'}, status=403)
+
+    uploaded_video = request.FILES.get('raw_video')
+    video_url = (request.POST.get('video_url') or '').strip()
+
+    if not uploaded_video and not video_url:
+        return JsonResponse(
+            {'status': 'error', 'message': 'Please select a video file or enter a video URL.'},
+            status=400,
+        )
+
+    if uploaded_video:
+        lesson.raw_video = uploaded_video
+        lesson.video_url = ''
+        lesson.hls_playlist_relpath = ''
+        lesson.transcode_status = Lesson.TranscodeStatus.NONE
+        lesson.duration_seconds = 0
+        lesson.save()
+        prepare_lesson_stream_metadata(lesson)
+        if 'test' in sys.argv or getattr(settings, 'SYNC_VIDEO_TRANSCODE', False):
+            transcode_lesson_video(lesson)
+        else:
+            start_background_transcode(lesson.id)
+        if not lesson.transcript_segments.exists():
+            generate_lesson_transcript(lesson, create_default=True)
+        return JsonResponse({
+            'status': 'ok',
+            'filename': uploaded_video.name,
+            'duration_seconds': lesson.duration_seconds,
+            'qualities': [q.get('label') for q in (lesson.video_qualities or [])],
+            'message': 'Video uploaded and ready to play! Multi-quality HLS is processing in the background.',
+        })
+
+    lesson.video_url = video_url
+    lesson.save(update_fields=['video_url', 'updated_at'])
+    if not lesson.transcript_segments.exists():
+        generate_lesson_transcript(lesson, create_default=True)
+    return JsonResponse({
+        'status': 'ok',
+        'filename': video_url,
+        'message': 'Video URL attached to lecture.',
     })
 
 
@@ -647,20 +741,23 @@ def lesson_create(request, course_slug):
         if form.is_valid():
             lesson = form.save(commit=False)
             lesson.course = course
-            lesson.save()
-            if lesson.raw_video:
-                transcode_lesson_video(lesson)
-            if lesson.text_content.strip() or lesson.raw_video:
-                generate_lesson_transcript(lesson, create_default=False)
+            _apply_lesson_media_and_transcript(lesson, form, request.FILES, force_transcode=bool(lesson.raw_video))
+            messages.success(request, f"Lecture '{lesson.title}' added successfully.")
             return redirect('courses:course_detail', slug=course.slug)
+        if request.FILES:
+            messages.warning(request, "Form validation failed — please fix the highlighted errors and re-select your video/transcript file.")
     else:
         next_order = (course.lessons.aggregate(max_order=Max('order'))['max_order'] or 0) + 1
-        form = LessonForm(initial={'order': next_order})
+        initial_data = {'order': next_order}
+        preselected_module_id = request.GET.get('module')
+        if preselected_module_id and course.modules.filter(pk=preselected_module_id).exists():
+            initial_data['module'] = preselected_module_id
+        form = LessonForm(initial=initial_data)
         form.fields['module'].queryset = course.modules.order_by('order', 'id')
     return render(request, 'lessons/lesson_form.html', {
         'form': form,
         'course': course,
-        'title': 'Add Lesson',
+        'title': 'Add Lecture',
     })
 
 
@@ -680,19 +777,25 @@ def lesson_update(request, course_slug, pk):
         form = LessonForm(request.POST, request.FILES, instance=lesson)
         form.fields['module'].queryset = lesson.course.modules.order_by('order', 'id')
         if form.is_valid():
-            lesson = form.save()
-            if 'raw_video' in request.FILES or (lesson.raw_video and lesson.transcode_status == Lesson.TranscodeStatus.NONE):
-                transcode_lesson_video(lesson)
-            if lesson.text_content.strip():
-                generate_lesson_transcript(lesson, create_default=False)
+            lesson = form.save(commit=False)
+            _apply_lesson_media_and_transcript(
+                lesson,
+                form,
+                request.FILES,
+                force_transcode=('raw_video' in request.FILES),
+            )
+            messages.success(request, f"Lecture '{lesson.title}' updated and synced.")
             return redirect('lessons:lesson_detail', course_slug=course_slug, pk=lesson.pk)
+        if request.FILES:
+            messages.warning(request, "Form validation failed — please fix the highlighted errors and re-select your video/transcript file.")
     else:
-        form = LessonForm(instance=lesson)
+        initial_sync = lesson.transcript_duration_seconds or lesson.duration_seconds or None
+        form = LessonForm(instance=lesson, initial={'transcript_sync_seconds': initial_sync})
         form.fields['module'].queryset = lesson.course.modules.order_by('order', 'id')
     return render(request, 'lessons/lesson_form.html', {
         'form': form,
         'course': lesson.course,
-        'title': 'Edit Lesson',
+        'title': 'Edit Lecture',
     })
 
 

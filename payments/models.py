@@ -1,5 +1,6 @@
 import uuid
-from decimal import Decimal
+from datetime import timedelta
+from decimal import Decimal, ROUND_HALF_UP
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.db import models
@@ -80,6 +81,7 @@ class Order(models.Model):
         PENDING = 'pending', 'Pending'
         COMPLETED = 'completed', 'Completed'
         FAILED = 'failed', 'Failed'
+        EXPIRED = 'expired', 'Expired'
         REFUNDED = 'refunded', 'Refunded'
 
     order_id = models.CharField(max_length=64, unique=True, editable=False)
@@ -103,21 +105,63 @@ class Order(models.Model):
     original_amount = models.DecimalField(max_digits=10, decimal_places=2)
     discount_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     final_amount = models.DecimalField(max_digits=10, decimal_places=2)
+    admin_share_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    instructor_share_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     status = models.CharField(
         max_length=20,
         choices=Status.choices,
         default=Status.PENDING,
     )
     transaction_id = models.CharField(max_length=100, blank=True)
+    session_expires_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-created_at']
 
+    @staticmethod
+    def get_session_timeout_seconds():
+        """Return configured payment session lifetime in seconds (default 600s / 10 min)."""
+        try:
+            return max(1, int(getattr(settings, 'PAYMENT_SESSION_TIMEOUT_SECONDS', 600)))
+        except (TypeError, ValueError):
+            return 600
+
+    @property
+    def is_session_expired(self):
+        """Return True if the payment session window has elapsed or been marked expired."""
+        if self.status == self.Status.EXPIRED:
+            return True
+        if self.session_expires_at is None:
+            return False
+        return timezone.now() >= self.session_expires_at
+
+    @property
+    def remaining_session_seconds(self):
+        """Return whole seconds left before the checkout session expires."""
+        if self.status != self.Status.PENDING or self.session_expires_at is None:
+            return 0
+        delta = (self.session_expires_at - timezone.now()).total_seconds()
+        return max(0, int(delta))
+
+    @staticmethod
+    def compute_revenue_split(amount):
+        """Split gross payment: 90% sent to instructor account, 10% kept in admin account."""
+        gross = Decimal(str(amount or '0.00')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if gross <= Decimal('0.00'):
+            return Decimal('0.00'), Decimal('0.00')
+        instructor_share = (gross * Decimal('0.90')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        admin_share = (gross - instructor_share).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        return admin_share, instructor_share
+
     def save(self, *args, **kwargs):
         if not self.order_id:
             self.order_id = f"ORD-{uuid.uuid4().hex[:12].upper()}"
+        if self.status == self.Status.PENDING and self.session_expires_at is None:
+            self.session_expires_at = timezone.now() + timedelta(
+                seconds=self.get_session_timeout_seconds()
+            )
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -132,6 +176,7 @@ class PaymentTransaction(models.Model):
         ('stripe', 'Stripe'),
         ('bkash', 'bKash'),
         ('sslcommerz', 'SSLCommerz'),
+        ('shurjopay', 'shurjoPay'),
     ]
 
     order = models.ForeignKey(
@@ -149,3 +194,50 @@ class PaymentTransaction(models.Model):
 
     def __str__(self):
         return f"{self.gateway.upper()} - {self.transaction_reference} ({self.order.order_id})"
+
+
+class RevenueLedger(models.Model):
+    """Account-level ledger recording 90/10 purchase distributions and two-step refund transfers."""
+
+    class EntryType(models.TextChoices):
+        STUDENT_TO_ADMIN = 'student_to_admin', 'Student Paid Admin Account (100%)'
+        ADMIN_TO_INSTRUCTOR = 'admin_to_instructor', 'Admin Sent 90% to Instructor Account'
+        INSTRUCTOR_TO_ADMIN = 'instructor_to_admin', 'Instructor Paid Refund Share to Admin'
+        ADMIN_TO_STUDENT = 'admin_to_student', 'Admin Refunded Student Account'
+
+    order = models.ForeignKey(
+        Order,
+        on_delete=models.CASCADE,
+        related_name='ledger_entries',
+    )
+    withdrawal_request = models.ForeignKey(
+        'enrollments.WithdrawalRequest',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='ledger_entries',
+    )
+    from_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='outgoing_ledger_entries',
+    )
+    to_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='incoming_ledger_entries',
+    )
+    entry_type = models.CharField(max_length=32, choices=EntryType.choices)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    note = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f"{self.get_entry_type_display()}: ${self.amount} ({self.order.order_id})"

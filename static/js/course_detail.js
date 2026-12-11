@@ -1,9 +1,10 @@
-/* ===== COURSE DETAIL PAGE JS — Structured Modules, Short Video Window & Progress ===== */
+/* ===== COURSE DETAIL PAGE JS — Structured Modules, Protected Short Player, Dynamic Transcript & Progress ===== */
 document.addEventListener('DOMContentLoaded', function () {
     'use strict';
 
     var config = window.COURSE_DETAIL_CONFIG || {};
     var csrfToken = config.csrfToken || '';
+    var shortVideoLessons = config.shortVideoLessons || {};
 
     var playerWindow = document.getElementById('shortVideoWindow');
     var playerTitle = document.getElementById('shortVideoTitle');
@@ -13,24 +14,22 @@ document.addEventListener('DOMContentLoaded', function () {
     var playerCompleteBtn = document.getElementById('shortVideoMarkCompleteBtn');
     var playerFloatBtn = document.getElementById('shortVideoFloatBtn');
     var playerCloseBtn = document.getElementById('shortVideoCloseBtn');
+    var transcriptToggleBtn = document.getElementById('shortTranscriptToggleBtn');
+    var transcriptPanel = document.getElementById('shortTranscriptPanel');
+    var qualityBadge = document.getElementById('short-active-quality-badge');
 
-    var activeHlsInstance = null;
-    var activeHeartbeatTimer = null;
-    var activeLessonButton = null;
+    var activeSecurityController = null;
+    var activePlayerController = null;
     var activeLessonId = null;
-    var activeHeartbeatUrl = '';
-    var lastHeartbeatAt = Date.now();
 
     function stopActiveMedia() {
-        if (activeHeartbeatTimer) {
-            clearInterval(activeHeartbeatTimer);
-            activeHeartbeatTimer = null;
+        if (activeSecurityController && typeof activeSecurityController.destroy === 'function') {
+            try { activeSecurityController.destroy(); } catch (e) {}
+            activeSecurityController = null;
         }
-        if (activeHlsInstance) {
-            try {
-                activeHlsInstance.destroy();
-            } catch (e) {}
-            activeHlsInstance = null;
+        if (activePlayerController && typeof activePlayerController.destroy === 'function') {
+            try { activePlayerController.destroy(); } catch (e) {}
+            activePlayerController = null;
         }
         if (playerStage) {
             var existingVideo = playerStage.querySelector('video');
@@ -42,32 +41,6 @@ document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('.lecture-row.is-active-video').forEach(function (row) {
             row.classList.remove('is-active-video');
         });
-    }
-
-    function sendShortHeartbeat(videoEl) {
-        if (!activeHeartbeatUrl || !videoEl || videoEl.paused || videoEl.ended) return;
-        var now = Date.now();
-        var delta = Math.min((now - lastHeartbeatAt) / 1000.0, 12.0);
-        lastHeartbeatAt = now;
-
-        fetch(activeHeartbeatUrl, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRFToken': csrfToken
-            },
-            body: JSON.stringify({
-                current_position: videoEl.currentTime || 0,
-                delta_watched: delta
-            })
-        })
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-            if (data && data.is_completed) {
-                applyCompletionResponse(activeLessonId, data);
-            }
-        })
-        .catch(function () {});
     }
 
     function syncPlayerCompleteButton(isCompleted, markUrl, lessonId) {
@@ -92,6 +65,17 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function buildQualityOptionsHtml(qualities) {
+        var html = '<option value="auto">Auto</option>';
+        if (Array.isArray(qualities)) {
+            qualities.forEach(function (q, idx) {
+                var label = (q && q.label) ? q.label : (q && q.height ? (q.height + 'p') : String(q));
+                html += '<option value="' + idx + '">' + label + '</option>';
+            });
+        }
+        return html;
+    }
+
     function openShortVideoWindow(triggerEl) {
         if (!playerWindow || !playerStage || !triggerEl) return;
 
@@ -107,12 +91,13 @@ document.addEventListener('DOMContentLoaded', function () {
         var heartbeatUrl = triggerEl.getAttribute('data-heartbeat-url') || '';
         var isCompleted = triggerEl.getAttribute('data-is-completed') === 'true';
         var lastPos = parseInt(triggerEl.getAttribute('data-last-position') || '0', 10) || 0;
+        var lessonMeta = shortVideoLessons[String(lessonId)] || {};
+        var cues = Array.isArray(lessonMeta.transcriptCues) ? lessonMeta.transcriptCues : [];
+        var qualities = Array.isArray(lessonMeta.qualities) ? lessonMeta.qualities : [];
 
         stopActiveMedia();
 
-        activeLessonButton = triggerEl;
         activeLessonId = lessonId;
-        activeHeartbeatUrl = heartbeatUrl;
 
         if (playerTitle) playerTitle.textContent = title;
         if (playerModule) playerModule.textContent = moduleTitle;
@@ -122,15 +107,30 @@ document.addEventListener('DOMContentLoaded', function () {
         var row = triggerEl.closest('.lecture-row');
         if (row) row.classList.add('is-active-video');
 
+        if (transcriptToggleBtn) {
+            transcriptToggleBtn.classList.toggle('d-none', !cues.length);
+            if (transcriptPanel) {
+                if (cues.length && !playerWindow.classList.contains('is-floating')) {
+                    transcriptPanel.classList.remove('d-none');
+                    transcriptToggleBtn.classList.add('is-active');
+                } else {
+                    transcriptPanel.classList.add('d-none');
+                    transcriptToggleBtn.classList.remove('is-active');
+                }
+            }
+        }
+
         if (videoKind === 'embed') {
             var sep = videoSrc.indexOf('?') !== -1 ? '&' : '?';
-            var embedSrc = videoSrc + sep + 'rel=0&modestbranding=1&autoplay=1';
+            var embedSrc = videoSrc + sep + 'rel=0&modestbranding=1&enablejsapi=1&autoplay=1';
 
             var ratioWrap = document.createElement('div');
             ratioWrap.className = 'ratio ratio-16x9';
 
             var iframe = document.createElement('iframe');
+            iframe.id = 'short-embed-player';
             iframe.src = embedSrc;
+            iframe.setAttribute('data-base-embed-url', videoSrc);
             iframe.title = title;
             iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
             iframe.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -139,45 +139,149 @@ document.addEventListener('DOMContentLoaded', function () {
 
             ratioWrap.appendChild(iframe);
             playerStage.appendChild(ratioWrap);
-        } else {
-            var videoWrap = document.createElement('div');
-            videoWrap.className = 'ratio ratio-16x9';
 
-            var videoEl = document.createElement('video');
-            videoEl.className = 'w-100 h-100 d-block';
-            videoEl.controls = true;
-            videoEl.setAttribute('controlsList', 'nodownload noRemotePlayback');
-            videoEl.disablePictureInPicture = true;
-            videoEl.addEventListener('contextmenu', function (e) {
-                e.preventDefault();
-                return false;
-            });
-
-            if (videoKind === 'hls' && window.Hls && window.Hls.isSupported()) {
-                activeHlsInstance = new window.Hls({ debug: false });
-                activeHlsInstance.loadSource(videoSrc);
-                activeHlsInstance.attachMedia(videoEl);
-                activeHlsInstance.on(window.Hls.Events.MANIFEST_PARSED, function () {
-                    if (lastPos > 0) videoEl.currentTime = lastPos;
-                    videoEl.play().catch(function () {});
+            if (qualityBadge) qualityBadge.textContent = 'External Stream';
+            if (window.LMSWebPlayer) {
+                activePlayerController = window.LMSWebPlayer.init({
+                    elements: {
+                        shellId: 'shortVideoWindow',
+                        videoId: 'short-video-player',
+                        embedId: 'short-embed-player',
+                        cueListId: 'short-transcript-cue-list',
+                        cueCountId: 'short-transcript-cue-count',
+                        searchInputId: 'short-transcript-search'
+                    },
+                    durationSeconds: lessonMeta.durationSeconds || 0,
+                    transcriptDurationSeconds: lessonMeta.transcriptDurationSeconds || 0,
+                    transcriptCues: cues,
+                    enableKeyboardShortcuts: false
                 });
-            } else {
+            }
+        } else {
+            var qualityOptionsHtml = buildQualityOptionsHtml(qualities);
+            playerStage.innerHTML =
+                '<div id="short-player-container" class="short-player-container position-relative bg-black overflow-hidden select-none">' +
+                    '<video id="short-video-player" class="w-100 d-block" playsinline preload="metadata" ' +
+                           'controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback></video>' +
+                    '<div id="short-watermark" class="lms-watermark-overlay"></div>' +
+                    '<div id="short-live-caption" class="lms-live-caption-bar d-none" aria-live="polite"></div>' +
+                    '<div id="short-privacy-curtain" class="lms-privacy-curtain d-none">' +
+                        '<h6 class="fw-bold mb-1">Protected Media Paused</h6>' +
+                        '<p class="text-secondary small mb-2">Content hidden during screen capture or window switch.</p>' +
+                        '<button type="button" id="short-btn-resume" class="btn btn-outline-light btn-sm px-3">Click to Resume &rarr;</button>' +
+                    '</div>' +
+                    '<div id="short-violation-overlay" class="lms-violation-overlay bg-danger text-white d-flex flex-column align-items-center justify-content-center text-center p-3 d-none">' +
+                        '<h6 class="fw-bold mb-1">Security Policy Violation</h6>' +
+                        '<p class="small mb-0">Tampering or capture detected. Stream locked.</p>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="lms-controls-dock px-2 py-2 text-white">' +
+                    '<div id="short-seekbar-outer" class="lms-seekbar-outer position-relative w-100 mb-2" role="slider" aria-label="Video playback timeline" tabindex="0">' +
+                        '<div id="short-seekbar-buffered" class="lms-seekbar-buffered"></div>' +
+                        '<div id="short-seekbar-progress" class="lms-seekbar-progress"></div>' +
+                        '<div id="short-cue-markers-layer" class="lms-cue-markers-layer"></div>' +
+                    '</div>' +
+                    '<div class="d-flex flex-wrap align-items-center justify-content-between gap-1">' +
+                        '<div class="d-flex flex-wrap align-items-center gap-1">' +
+                            '<button id="short-btn-play" type="button" class="btn btn-sm btn-light fw-semibold py-0 px-2">▶ Play</button>' +
+                            '<button id="short-btn-rew" type="button" class="btn btn-sm btn-outline-light py-0 px-1">-10s</button>' +
+                            '<button id="short-btn-fwd" type="button" class="btn btn-sm btn-outline-light py-0 px-1">+10s</button>' +
+                            '<span id="short-time-display" class="small font-monospace text-light ms-1">00:00 / 00:00</span>' +
+                            '<button id="short-btn-mute" type="button" class="btn btn-sm btn-outline-light py-0 px-1 ms-1">Mute</button>' +
+                            '<input id="short-input-volume" type="range" min="0" max="1" step="0.05" value="1" class="form-range lms-volume-slider" aria-label="Volume">' +
+                        '</div>' +
+                        '<div class="d-flex flex-wrap align-items-center gap-1">' +
+                            '<select id="short-select-quality" class="form-select form-select-sm w-auto bg-dark text-white border-secondary py-0" aria-label="Stream quality">' +
+                                qualityOptionsHtml +
+                            '</select>' +
+                            '<select id="short-select-speed" class="form-select form-select-sm w-auto bg-dark text-white border-secondary py-0" aria-label="Playback speed">' +
+                                '<option value="0.75">0.75x</option>' +
+                                '<option value="1" selected>1x</option>' +
+                                '<option value="1.25">1.25x</option>' +
+                                '<option value="1.5">1.5x</option>' +
+                                '<option value="2">2x</option>' +
+                            '</select>' +
+                            '<button id="short-btn-cc" type="button" class="btn btn-sm btn-outline-light py-0 px-1">CC</button>' +
+                            '<button id="short-btn-fs" type="button" class="btn btn-sm btn-outline-light py-0 px-1">⛶</button>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>';
+
+            var videoEl = document.getElementById('short-video-player');
+            if (videoKind !== 'hls' && videoEl) {
                 videoEl.src = videoSrc;
-                videoEl.addEventListener('loadedmetadata', function () {
-                    if (lastPos > 0) videoEl.currentTime = lastPos;
-                }, { once: true });
-                videoEl.play().catch(function () {});
+            }
+            if (qualityBadge) {
+                qualityBadge.textContent = videoKind === 'hls' ? 'Auto ABR' : 'Protected Stream';
             }
 
-            videoEl.addEventListener('play', function () {
-                lastHeartbeatAt = Date.now();
-            });
-            activeHeartbeatTimer = setInterval(function () {
-                sendShortHeartbeat(videoEl);
-            }, 10000);
+            if (window.LMSWebPlayer) {
+                activePlayerController = window.LMSWebPlayer.init({
+                    elements: {
+                        shellId: 'shortVideoWindow',
+                        videoId: 'short-video-player',
+                        embedId: 'short-embed-player',
+                        playBtnId: 'short-btn-play',
+                        rewBtnId: 'short-btn-rew',
+                        fwdBtnId: 'short-btn-fwd',
+                        muteBtnId: 'short-btn-mute',
+                        volumeSliderId: 'short-input-volume',
+                        speedSelectId: 'short-select-speed',
+                        qualitySelectId: 'short-select-quality',
+                        ccBtnId: 'short-btn-cc',
+                        fsBtnId: 'short-btn-fs',
+                        seekWrapId: 'short-seekbar-outer',
+                        bufferedId: 'short-seekbar-buffered',
+                        progressId: 'short-seekbar-progress',
+                        markersLayerId: 'short-cue-markers-layer',
+                        timeDisplayId: 'short-time-display',
+                        liveCaptionId: 'short-live-caption',
+                        qualityStatusId: 'short-active-quality-badge',
+                        cueListId: 'short-transcript-cue-list',
+                        cueCountId: 'short-transcript-cue-count',
+                        searchInputId: 'short-transcript-search'
+                    },
+                    durationSeconds: lessonMeta.durationSeconds || 0,
+                    transcriptDurationSeconds: lessonMeta.transcriptDurationSeconds || 0,
+                    transcriptCues: cues,
+                    enableKeyboardShortcuts: true
+                });
+            }
 
-            videoWrap.appendChild(videoEl);
-            playerStage.appendChild(videoWrap);
+            if (window.LMSVideoSecurity) {
+                activeSecurityController = window.LMSVideoSecurity({
+                    wrapperId: 'short-player-container',
+                    videoId: 'short-video-player',
+                    watermarkId: 'short-watermark',
+                    curtainId: 'short-privacy-curtain',
+                    violationOverlayId: 'short-violation-overlay',
+                    hlsManifestUrl: videoKind === 'hls' ? videoSrc : '',
+                    heartbeatUrl: heartbeatUrl,
+                    securityLogUrl: config.securityLogUrl || '',
+                    csrfToken: csrfToken,
+                    lessonId: lessonId,
+                    durationSeconds: lessonMeta.transcriptDurationSeconds || lessonMeta.durationSeconds || 0,
+                    lastPositionSeconds: lastPos,
+                    watermarkText: config.watermarkText || '',
+                    onLevelsLoaded: function (levels, hlsInstance) {
+                        if (activePlayerController && activePlayerController.attachHlsLevels) {
+                            activePlayerController.attachHlsLevels(levels, hlsInstance);
+                        }
+                    },
+                    onLevelSwitched: function (lvlIdx, lvlObj, isAuto) {
+                        if (activePlayerController && activePlayerController.updateActiveQuality) {
+                            activePlayerController.updateActiveQuality(lvlObj, isAuto);
+                        }
+                    },
+                    onHeartbeatComplete: function (data) {
+                        applyCompletionResponse(lessonId, data);
+                    }
+                });
+            }
+
+            if (videoEl) {
+                videoEl.play().catch(function () {});
+            }
         }
 
         playerWindow.classList.remove('d-none');
@@ -189,7 +293,6 @@ document.addEventListener('DOMContentLoaded', function () {
     function applyCompletionResponse(lessonId, data) {
         if (!lessonId) return;
 
-        // Update lecture row badge and buttons
         document.querySelectorAll('[data-play-lesson][data-lesson-id="' + lessonId + '"]').forEach(function (btn) {
             btn.setAttribute('data-is-completed', 'true');
         });
@@ -210,7 +313,6 @@ document.addEventListener('DOMContentLoaded', function () {
             syncPlayerCompleteButton(true, playerCompleteBtn ? playerCompleteBtn.getAttribute('data-mark-url') : '', lessonId);
         }
 
-        // Update overall course progress UI
         if (data && typeof data.overall_progress_percent !== 'undefined') {
             var overallText = document.getElementById('overallCurriculumProgressText');
             var overallBar = document.getElementById('overallCurriculumProgressBar');
@@ -222,7 +324,6 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
 
-        // Update module progress UI
         if (data && data.module_id) {
             var modCard = document.querySelector('.module-card[data-module-id="' + data.module_id + '"]');
             var modText = document.getElementById('module-progress-text-' + data.module_id);
@@ -243,7 +344,6 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
 
-        // If completing this module unlocked a previously locked next module, reload cleanly so locked video/lesson URLs are fetched from server
         if (data && data.module_completed && data.unlocked_next_module) {
             var unlockAlert = document.getElementById('curriculumUnlockAlert');
             if (unlockAlert) {
@@ -281,7 +381,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    // Bind short video play triggers
     document.addEventListener('click', function (e) {
         var playBtn = e.target.closest('[data-play-lesson]');
         if (playBtn) {
@@ -307,10 +406,21 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    if (transcriptToggleBtn && transcriptPanel) {
+        transcriptToggleBtn.addEventListener('click', function () {
+            var hidden = transcriptPanel.classList.toggle('d-none');
+            transcriptToggleBtn.classList.toggle('is-active', !hidden);
+        });
+    }
+
     if (playerFloatBtn && playerWindow) {
         playerFloatBtn.addEventListener('click', function () {
             var isFloating = playerWindow.classList.toggle('is-floating');
             playerFloatBtn.textContent = isFloating ? 'Dock Inline' : 'Mini Float';
+            if (isFloating && transcriptPanel) {
+                transcriptPanel.classList.add('d-none');
+                if (transcriptToggleBtn) transcriptToggleBtn.classList.remove('is-active');
+            }
         });
     }
 

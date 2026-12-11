@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.utils import timezone
 
-from .models import Badge, Certificate, Enrollment, StudentBadge
+from .models import Badge, Certificate, Enrollment, StudentBadge, WithdrawalRequest
 from .services.certificate_service import generate_certificate_pdf
 
 
@@ -85,3 +85,11 @@ class StudentBadgeAdmin(admin.ModelAdmin):
     list_display = ['student', 'badge', 'awarded_at']
     list_filter = ['badge', 'awarded_at']
     search_fields = ['student__username', 'badge__name']
+
+
+@admin.register(WithdrawalRequest)
+class WithdrawalRequestAdmin(admin.ModelAdmin):
+    list_display = ['student', 'course', 'status', 'refund_amount', 'reviewed_by', 'created_at', 'reviewed_at']
+    list_filter = ['status', 'created_at', 'reviewed_at']
+    search_fields = ['student__username', 'student__email', 'course__title', 'order__order_id']
+    readonly_fields = ['created_at', 'updated_at', 'reviewed_at']

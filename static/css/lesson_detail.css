@@ -81,13 +81,143 @@
     background: #000000;
     color: #ffffff;
     z-index: 20;
-    display: none;
+    display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
     padding: 1.5rem;
     cursor: pointer;
+}
+
+.lms-transcript-search {
+    max-width: 220px;
+}
+
+.lms-upload-progress {
+    height: 14px;
+}
+
+.lms-toast-container {
+    z-index: 1090;
+}
+
+/* Student Right-Side Transcript Panel */
+.lms-student-side-transcript .lms-transcript-list {
+    max-height: 430px;
+}
+
+/* Fullscreen Player Layout & Transparent Right-Side Line-by-Line Transcript Overlay */
+#lms-player-shell:fullscreen,
+#lms-player-shell:-webkit-full-screen {
+    display: flex;
+    flex-direction: column;
+    width: 100vw;
+    height: 100vh;
+    background: #000000;
+    border-radius: 0;
+    border: none;
+}
+
+#lms-player-shell:fullscreen .lms-player-stage,
+#lms-player-shell:-webkit-full-screen .lms-player-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#lms-player-shell:fullscreen .lms-player-stage video,
+#lms-player-shell:-webkit-full-screen .lms-player-stage video {
+    max-height: 100%;
+    height: 100%;
+    width: 100%;
+    object-fit: contain;
+}
+
+.lms-fullscreen-transcript-overlay {
+    display: none;
+}
+
+#lms-player-shell:fullscreen .lms-fullscreen-transcript-overlay.is-open,
+#lms-player-shell:-webkit-full-screen .lms-fullscreen-transcript-overlay.is-open {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    bottom: 16px;
+    width: min(360px, 34%);
+    z-index: 18;
+    background: rgba(15, 23, 42, 0.52);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 12px;
+    color: #f8fafc;
+    overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.lms-fs-transcript-header {
+    background: rgba(15, 23, 42, 0.45);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    flex-shrink: 0;
+}
+
+.lms-fs-transcript-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    scrollbar-width: thin;
+}
+
+.lms-fs-cue-item {
+    background: transparent;
+    color: rgba(248, 250, 252, 0.84);
+    border-left: 3px solid transparent;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.lms-fs-cue-item:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+}
+
+.lms-fs-cue-item.is-active {
+    background: rgba(56, 189, 248, 0.24);
+    border-left-color: #38bdf8;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.lms-fs-cue-ts {
+    background: rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+    font-size: 0.68rem;
+}
+
+.lms-fs-cue-item.is-active .lms-fs-cue-ts {
+    background: #38bdf8;
+    color: #0f172a;
+}
+
+/* Adjustable Live Transcript & Caption Transparency Controls */
+.lms-opacity-slider {
+    width: 68px;
+    accent-color: #38bdf8;
+    cursor: pointer;
+}
+
+.lms-opacity-preset {
+    font-size: 0.66rem;
+    line-height: 1.2;
+}
+
+.lms-fullscreen-transcript-overlay.is-fully-transparent .lms-fs-cue-item,
+.lms-live-caption-bar.is-fully-transparent {
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.96), 0 0 2px rgba(0, 0, 0, 0.95);
 }
 
 .lms-violation-overlay {
@@ -153,16 +283,11 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
+    display: none;
 }
 
 .lms-cue-tick {
-    position: absolute;
-    top: -1px;
-    width: 2px;
-    height: 8px;
-    background: #38bdf8;
-    border-radius: 2px;
-    transform: translateX(-50%);
+    display: none;
 }
 
 .lms-controls-row {

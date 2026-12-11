@@ -8,7 +8,13 @@
 {% endblock %}
 
 {% block content %}
-<div class="row justify-content-center py-4">
+<div class="row justify-content-center py-4"
+     {% if is_post_payment %}
+     data-post-payment="true"
+     data-order-id="{{ order.order_id }}"
+     data-course-slug="{{ course.slug }}"
+     data-home-url="{{ home_url|default:'/courses/' }}"
+     {% endif %}>
     <div class="col-lg-8">
         <!-- Action Toolbar (Hidden during print) -->
         <div class="d-flex justify-content-between align-items-center mb-4 no-print">
@@ -35,7 +41,13 @@
                     <div class="text-secondary small mt-1">Tax ID: LMS-99482-TX &bull; support@lms.local</div>
                 </div>
                 <div class="text-end">
-                    <span class="badge bg-dark text-white px-3 py-1 text-uppercase">Paid &bull; Confirmed</span>
+                    {% if order.status == 'refunded' %}
+                        <span class="badge bg-danger text-white px-3 py-1 text-uppercase">Refunded</span>
+                    {% elif order.status == 'pending' %}
+                        <span class="badge bg-warning text-dark px-3 py-1 text-uppercase">Pending</span>
+                    {% else %}
+                        <span class="badge bg-dark text-white px-3 py-1 text-uppercase">Paid &bull; Confirmed</span>
+                    {% endif %}
                     <h5 class="fw-bold text-dark mt-2 mb-0">INVOICE</h5>
                     <div class="text-muted small font-monospace">{{ order.order_id }}</div>
                 </div>
@@ -54,7 +66,18 @@
                     <div class="small text-secondary">
                         <div>Date: <strong class="text-dark">{{ order.created_at|date:"F d, Y - H:i" }}</strong></div>
                         <div>Payment Ref: <span class="font-monospace text-dark fw-semibold">{{ order.transaction_id|default:"N/A" }}</span></div>
-                        <div>Status: <span class="text-success fw-bold">Settled</span></div>
+                        {% if latest_tx %}
+                            <div>Gateway: <strong class="text-dark">{{ latest_tx.get_gateway_display }}</strong></div>
+                        {% endif %}
+                        <div>Status:
+                            {% if order.status == 'refunded' %}
+                                <span class="text-danger fw-bold">Refunded</span>
+                            {% elif order.status == 'pending' %}
+                                <span class="text-warning fw-bold">Pending</span>
+                            {% else %}
+                                <span class="text-success fw-bold">Settled</span>
+                            {% endif %}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -104,6 +127,61 @@
                 </table>
             </div>
 
+            {% if order.status == 'refunded' and refund_tx %}
+                <div class="p-3 bg-light rounded-3 border mb-4 small">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-bold text-dark">Refund Confirmation ({{ refund_tx.get_gateway_display }})</div>
+                            <div class="text-secondary">
+                                Refund Ref: <span class="font-monospace text-dark fw-semibold">{{ refund_tx.transaction_reference }}</span>
+                                {% if refund_tx.payload.status %}
+                                    &bull; Gateway Status: <span class="badge bg-dark text-white">{{ refund_tx.payload.status }}</span>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% if refund_tx.gateway == 'sslcommerz' and refund_tx.payload.refund_ref_id %}
+                            <form method="post"
+                                  action="{% url 'payments:check_refund_status' order.order_id %}"
+                                  class="no-print"
+                                  data-processing-popup="true"
+                                  data-processing-title="Checking SSLCommerz Refund Status"
+                                  data-processing-text="Querying SSLCommerz merchant API for live status...">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-outline-dark btn-sm">Refresh SSLCommerz Status</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+
+            {% if can_refund %}
+                <div class="p-3 bg-light rounded-3 border mb-4 no-print">
+                    <h6 class="fw-bold text-dark small mb-2">
+                        Process Refund ({% if settlement_gateway == 'sslcommerz' %}via SSLCommerz Gateway{% else %}{{ settlement_gateway|title }}{% endif %})
+                    </h6>
+                    <form method="post"
+                          action="{% url 'payments:refund_order' order.order_id %}"
+                          class="row g-2 align-items-center"
+                          data-processing-popup="true"
+                          data-processing-title="Processing Gateway Refund"
+                          data-processing-text="Communicating with payment gateway and updating course enrollment...">
+                        {% csrf_token %}
+                        <div class="col-sm-3">
+                            <input type="number" name="refund_amount" step="0.01" min="0.01" max="{{ order.final_amount }}"
+                                   value="{{ order.final_amount }}" class="form-control form-control-sm" placeholder="Amount">
+                        </div>
+                        <div class="col-sm-6">
+                            <input type="text" name="refund_reason" class="form-control form-control-sm" placeholder="Reason / refund remarks...">
+                        </div>
+                        <div class="col-sm-3 d-grid">
+                            <button type="submit" class="btn btn-outline-danger btn-sm">
+                                {% if settlement_gateway == 'sslcommerz' %}SSLCommerz Refund{% else %}Issue Refund{% endif %}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            {% endif %}
+
             <div class="border-top pt-3 text-center text-muted small">
                 Thank you for your enrollment. This serves as an official electronic receipt.
             </div>
@@ -114,5 +192,6 @@
 
 {% block extra_js %}
 <script src="{% static 'js/invoice.js' %}?v=20261125"></script>
+<script src="{% static 'js/payment_guard.js' %}?v=20261212"></script>
 {% endblock %}
 

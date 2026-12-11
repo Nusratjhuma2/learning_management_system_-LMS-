@@ -6,6 +6,20 @@ from .models import Lesson
 class LessonForm(forms.ModelForm):
     """Form for creating and editing lessons with support for video links, files, and modules."""
 
+    transcript_file = forms.FileField(
+        required=False,
+        label='Upload Transcript / Subtitle File (.vtt, .srt, .txt)',
+        help_text='Optional WebVTT, SRT, or plain text file for dynamic playback captions and clickable cues.',
+        widget=forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': '.vtt,.srt,.txt'}),
+    )
+    transcript_sync_seconds = forms.IntegerField(
+        required=False,
+        min_value=1,
+        label='Sync Video Length (seconds)',
+        help_text='Optional target duration in seconds to sync video playback and transcript cues (leave blank to match uploaded video).',
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'placeholder': 'Auto-detect from video'}),
+    )
+
     class Meta:
         model = Lesson
         fields = [
@@ -17,13 +31,14 @@ class LessonForm(forms.ModelForm):
             'video_url',
             'raw_video',
             'text_content',
+            'transcript_file',
             'file_upload',
             'drip_days',
             'min_watch_percent',
         ]
         help_texts = {
-            'raw_video': 'Direct video upload: auto-compressed into 1080p, 720p, and 480p protected HLS stream.',
-            'text_content': 'Supports plain sentences, [mm:ss] timestamps, or SRT/WebVTT to generate synced clickable transcript cues.',
+            'raw_video': 'Direct video upload: auto-transcoded into multiple adaptive qualities (up to source resolution) with AES-128 HLS protection.',
+            'text_content': 'Supports plain sentences, [mm:ss] timestamps, or SRT/WebVTT to generate dynamic synced captions and clickable transcript cues.',
         }
         widgets = {
             'module': forms.Select(attrs={'class': 'form-select'}),

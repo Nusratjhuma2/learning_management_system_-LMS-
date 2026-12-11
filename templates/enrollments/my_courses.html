@@ -34,7 +34,9 @@
                             </div>
                         {% endif %}
                         <div class="position-absolute top-0 end-0 m-1.5">
-                            {% if enrollment.is_completed %}
+                            {% if enrollment.course_id in pending_withdrawal_course_ids %}
+                                <span class="badge bg-warning text-dark shadow-sm" style="font-size: 0.6rem;">Withdrawal Pending</span>
+                            {% elif enrollment.is_completed %}
                                 <span class="badge bg-dark text-white shadow-sm" style="font-size: 0.6rem;">&check; Completed</span>
                             {% else %}
                                 <span class="badge border shadow-sm" style="font-size: 0.6rem; backdrop-filter: blur(4px); background-color: rgba(255, 255, 255, 0.92) !important; color: #334155 !important;">In Progress</span>

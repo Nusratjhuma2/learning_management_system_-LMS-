@@ -75,6 +75,26 @@
     background: #000000;
 }
 
+.short-player-container video {
+    max-height: 360px;
+    background: #000000;
+}
+
+.short-transcript-panel {
+    background: #ffffff;
+}
+
+.short-transcript-list {
+    max-height: 190px;
+    overflow-y: auto;
+}
+
+.btn-short-ctrl.is-active {
+    background: #ffffff;
+    color: #0f172a;
+    border-color: #ffffff;
+}
+
 .short-video-footer {
     background: #f8fafc;
     border-top: 1px solid #e2e8f0;
@@ -203,19 +223,22 @@
 }
 
 .lecture-row,
-.quiz-row {
+.quiz-row,
+.assignment-row {
     padding: 0.75rem 1rem;
     border-bottom: 1px solid #f1f5f9;
     transition: background-color 0.15s ease;
 }
 
 .lecture-row:last-child,
-.quiz-row:last-child {
+.quiz-row:last-child,
+.assignment-row:last-child {
     border-bottom: none;
 }
 
 .lecture-row:hover,
-.quiz-row:hover {
+.quiz-row:hover,
+.assignment-row:hover {
     background-color: #f8fafc;
 }
 
@@ -225,7 +248,8 @@
 }
 
 .lecture-row.is-locked-row,
-.quiz-row.is-locked-row {
+.quiz-row.is-locked-row,
+.assignment-row.is-locked-row {
     opacity: 0.7;
     background-color: #fafafa;
 }
@@ -244,4 +268,20 @@
 
 .rating-bar-track {
     height: 6px;
+}
+
+.course-highlights-box {
+    background-color: #f8fafc;
+    border-color: #e2e8f0;
+}
+
+.course-highlight-item {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0.45rem 0.65rem;
+}
+
+.course-highlight-check {
+    color: #0f766e;
 }

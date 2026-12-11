@@ -1,0 +1,56 @@
+<!-- Course Overview & Full Details Card -->
+<div id="course-full-details" class="card p-4 mb-4">
+    <h4 class="h5 fw-bold text-dark mb-3 pb-2 border-bottom">Course Overview &amp; Full Details</h4>
+
+    {% if course.description %}
+        <div class="{% if course.what_you_will_learn or course.requirements or prerequisites %}mb-3{% else %}mb-0{% endif %}">
+            <h6 class="fw-bold text-dark mb-2">About This Course</h6>
+            <div class="text-secondary leading-relaxed">
+                {{ course.description|linebreaks }}
+            </div>
+        </div>
+    {% endif %}
+
+    {% if course.what_you_will_learn %}
+        <div class="p-3 bg-light rounded-3 border {% if course.requirements or prerequisites %}mb-3{% else %}mb-0{% endif %}">
+            <h6 class="fw-bold text-dark mb-2">What You Will Learn</h6>
+            <div class="text-secondary small leading-relaxed">
+                {{ course.what_you_will_learn|linebreaks }}
+            </div>
+        </div>
+    {% endif %}
+
+    {% if course.requirements %}
+        <div class="p-3 bg-light rounded-3 border {% if prerequisites %}mb-3{% else %}mb-0{% endif %}">
+            <h6 class="fw-bold text-dark mb-2">Prerequisites &amp; Requirements</h6>
+            <div class="text-secondary small leading-relaxed">
+                {{ course.requirements|linebreaks }}
+            </div>
+        </div>
+    {% endif %}
+
+    {% if prerequisites %}
+        <div class="p-3 bg-light rounded-3 border border-start border-3 {% if prereqs_satisfied %}border-dark{% else %}border-warning{% endif %} mb-0">
+            <h6 class="fw-bold text-dark mb-2">Formal Course Prerequisites</h6>
+            <p class="text-muted small mb-2">The following course(s) must be completed before you can enroll in this program:</p>
+            <ul class="list-group list-group-flush small mb-0">
+                {% for p in prerequisites %}
+                    <li class="list-group-item px-0 bg-transparent d-flex justify-content-between align-items-center">
+                        <a href="{% url 'courses:course_detail' p.required_course.slug %}" class="fw-semibold text-dark text-decoration-none">
+                            {{ p.required_course.title }}
+                        </a>
+                        {% if user.is_authenticated %}
+                            {% if p.required_course in unmet_prereqs %}
+                                <span class="badge bg-danger text-white">Not Completed</span>
+                            {% else %}
+                                <span class="badge bg-dark text-white">Requirement Met &check;</span>
+                            {% endif %}
+                        {% else %}
+                            <span class="badge bg-light text-dark border">Login to verify</span>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+</div>

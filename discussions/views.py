@@ -310,14 +310,18 @@ def create_announcement(request, course_slug):
 
 @login_required
 def notifications_list(request):
-    """View and clear student/instructor notifications."""
+    """View notifications and automatically mark all unread notifications as read for any user."""
     notifications = Notification.objects.filter(recipient=request.user).order_by('-created_at')
+    newly_read_ids = set(notifications.filter(is_read=False).values_list('id', flat=True))
+
+    if newly_read_ids:
+        Notification.objects.filter(id__in=newly_read_ids).update(is_read=True)
 
     if request.GET.get('action') == 'mark_read':
-        notifications.filter(is_read=False).update(is_read=True)
         messages.success(request, "All notifications marked as read.")
         return redirect('discussions:notifications_list')
 
     return render(request, 'discussions/notifications_list.html', {
         'notifications': notifications,
+        'newly_read_ids': newly_read_ids,
     })

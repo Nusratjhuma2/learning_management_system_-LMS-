@@ -25,6 +25,9 @@
                     </div>
                     <div class="text-muted small">
                         Course: <span class="text-dark fw-semibold">{{ quiz.course.title }}</span>
+                        {% if quiz.module %}
+                            &bull; Module: <span class="text-dark fw-semibold">{{ quiz.module.title }}</span>
+                        {% endif %}
                     </div>
                 </div>
 
@@ -60,7 +63,7 @@
                             <div class="text-muted small text-uppercase fw-semibold">Attempts Remaining</div>
                             <div class="fs-5 fw-bold text-dark mt-1">
                                 {% if quiz.max_attempts > 0 %}
-                                    {{ quiz.max_attempts|add:"-"|add:attempt_count }} of {{ quiz.max_attempts }}
+                                    {{ attempts_remaining }} of {{ quiz.max_attempts }}
                                 {% else %}
                                     Unlimited
                                 {% endif %}
@@ -89,9 +92,16 @@
 
                 <!-- Call to Action -->
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 pt-3 border-top">
-                    <a href="{% url 'courses:course_detail' quiz.course.slug %}" class="btn btn-outline-secondary px-4">
-                        &larr; Return to Curriculum
-                    </a>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a href="{% url 'courses:course_detail' quiz.course.slug %}" class="btn btn-outline-secondary px-4">
+                            &larr; Return to Curriculum
+                        </a>
+                        {% if not is_instructor and is_enrolled %}
+                            <a href="{% url 'quizzes:student_quizzes' %}" class="btn btn-outline-secondary">
+                                All My Quizzes
+                            </a>
+                        {% endif %}
+                    </div>
 
                     <div>
                         {% if is_instructor %}

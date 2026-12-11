@@ -42,7 +42,19 @@ QUALITY_TIERS = [
     },
 ]
 
-ALLOWED_QUALITIES = {q['label'] for q in QUALITY_TIERS}
+LOW_RES_TIER = {
+    'label': '360p',
+    'width': 640,
+    'height': 360,
+    'video_bitrate': '800k',
+    'maxrate': '856k',
+    'bufsize': '1200k',
+    'audio_bitrate': '96k',
+    'bandwidth': 800000,
+}
+
+ALL_TIERS_BY_LABEL = {t['label']: t for t in [*QUALITY_TIERS, LOW_RES_TIER]}
+ALLOWED_QUALITIES = set(ALL_TIERS_BY_LABEL.keys())
 
 
 def get_private_media_root():
@@ -134,8 +146,33 @@ def _parse_mp4_metadata(video_path):
     return meta
 
 
+def _probe_via_ffmpeg_stderr(ffmpeg_bin, path_str):
+    """Fallback metadata parser using ffmpeg -i output when ffprobe is unavailable."""
+    import re
+    meta = {'duration_seconds': 0, 'width': 0, 'height': 0}
+    try:
+        proc = subprocess.run(
+            [ffmpeg_bin, '-hide_banner', '-i', path_str],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        text = proc.stderr.decode('utf-8', errors='replace')
+        dur_match = re.search(r'Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)', text)
+        if dur_match:
+            h, m, s = dur_match.groups()
+            meta['duration_seconds'] = max(int(round(int(h) * 3600 + int(m) * 60 + float(s))), 0)
+        res_match = re.search(r'Video:.*?(\d{2,5})x(\d{2,5})', text)
+        if res_match:
+            meta['width'] = int(res_match.group(1))
+            meta['height'] = int(res_match.group(2))
+    except Exception:
+        pass
+    return meta
+
+
 def probe_video_metadata(video_path):
-    """Inspect uploaded video duration and pixel resolution using ffprobe or pure-Python MP4 parser."""
+    """Inspect uploaded video duration and pixel resolution using ffprobe, MP4 parser, or ffmpeg."""
     path_str = str(Path(video_path).resolve())
     ffprobe_bin = getattr(settings, 'FFPROBE_BINARY', None) or shutil.which('ffprobe')
     if ffprobe_bin:
@@ -166,20 +203,126 @@ def probe_video_metadata(video_path):
         except Exception:
             pass
 
-    return _parse_mp4_metadata(path_str)
+    mp4_meta = _parse_mp4_metadata(path_str)
+    if mp4_meta['width'] > 0 and mp4_meta['height'] > 0 and mp4_meta['duration_seconds'] > 0:
+        return mp4_meta
+
+    ffmpeg_bin = _get_ffmpeg_binary()
+    if ffmpeg_bin:
+        ff_meta = _probe_via_ffmpeg_stderr(ffmpeg_bin, path_str)
+        return {
+            'duration_seconds': mp4_meta['duration_seconds'] or ff_meta['duration_seconds'],
+            'width': mp4_meta['width'] or ff_meta['width'],
+            'height': mp4_meta['height'] or ff_meta['height'],
+        }
+    return mp4_meta
 
 
 def _get_ffmpeg_binary():
     configured = getattr(settings, 'FFMPEG_BINARY', None)
     if configured and shutil.which(str(configured)):
         return str(configured)
-    return shutil.which('ffmpeg')
+    system_ffmpeg = shutil.which('ffmpeg')
+    if system_ffmpeg:
+        return system_ffmpeg
+    try:
+        import imageio_ffmpeg
+        bundled = imageio_ffmpeg.get_ffmpeg_exe()
+        if bundled and Path(bundled).exists():
+            return bundled
+    except Exception:
+        pass
+    return None
+
+
+def select_quality_tiers_for_resolution(source_height):
+    """
+    Select adaptive HLS quality tiers based on the uploaded video's resolution so
+    videos are never upscaled beyond their native height.
+    """
+    h = int(source_height or 0)
+    if h <= 0 or h >= 1080:
+        return list(QUALITY_TIERS)
+    if h >= 720:
+        return [ALL_TIERS_BY_LABEL['720p'], ALL_TIERS_BY_LABEL['480p'], ALL_TIERS_BY_LABEL['360p']]
+    if h >= 480:
+        return [ALL_TIERS_BY_LABEL['480p'], ALL_TIERS_BY_LABEL['360p']]
+    return [ALL_TIERS_BY_LABEL['360p']]
+
+
+def prepare_lesson_stream_metadata(lesson):
+    """
+    Synchronously inspect an uploaded raw_video (duration & resolution), generate AES key/IV,
+    and configure upload-based quality metadata so protected streaming works immediately.
+    """
+    if not lesson.raw_video:
+        return None, []
+    try:
+        raw_path = Path(lesson.raw_video.path)
+    except Exception:
+        return None, []
+    if not raw_path.exists():
+        return None, []
+
+    meta = probe_video_metadata(raw_path)
+    if meta['duration_seconds'] > 0 and not lesson.duration_seconds:
+        lesson.duration_seconds = meta['duration_seconds']
+
+    target_tiers = select_quality_tiers_for_resolution(meta.get('height', 0))
+
+    if not lesson.aes_key:
+        lesson.aes_key = generate_aes_key()
+    if not lesson.aes_iv:
+        lesson.aes_iv = generate_aes_iv()
+
+    if not lesson.hls_playlist_relpath:
+        lesson.video_qualities = [
+            {
+                'label': tier['label'],
+                'height': tier['height'],
+                'width': tier['width'],
+                'bandwidth': tier['bandwidth'],
+                'encoded': False,
+            }
+            for tier in target_tiers
+        ]
+        lesson.transcode_status = 'stream_only'
+        lesson.save(
+            update_fields=[
+                'aes_key',
+                'aes_iv',
+                'video_qualities',
+                'transcode_status',
+                'duration_seconds',
+            ]
+        )
+    return meta, target_tiers
+
+
+def start_background_transcode(lesson_id):
+    """Run multi-quality FFmpeg HLS transcoding in a background daemon thread."""
+    import threading
+    from django.db import connections
+
+    def _worker():
+        try:
+            from lessons.models import Lesson
+            lesson = Lesson.objects.filter(pk=lesson_id).first()
+            if lesson and lesson.raw_video:
+                transcode_lesson_video(lesson)
+        finally:
+            connections.close_all()
+
+    thread = threading.Thread(target=_worker, name=f'hls-transcode-{lesson_id}', daemon=True)
+    thread.start()
+    return thread
 
 
 def transcode_lesson_video(lesson):
     """
     Compress uploaded lesson raw_video into multi-quality adaptive HLS streams
-    (1080p, 720p, 480p) encrypted with AES-128 keys for download-protected global streaming.
+    (1080p, 720p, 480p, 360p based on upload resolution) encrypted with AES-128 keys
+    for download-protected global streaming.
     If FFmpeg is not available on the host, extracts video metadata cleanly and configures
     the lesson for protected HTTP Range streaming without breaking browser playback.
     """
@@ -197,6 +340,8 @@ def transcode_lesson_video(lesson):
     meta = probe_video_metadata(raw_path)
     if meta['duration_seconds'] > 0 and not lesson.duration_seconds:
         lesson.duration_seconds = meta['duration_seconds']
+
+    target_tiers = select_quality_tiers_for_resolution(meta.get('height', 0))
 
     if not lesson.aes_key:
         lesson.aes_key = generate_aes_key()
@@ -216,7 +361,7 @@ def transcode_lesson_video(lesson):
         generated_tiers = []
         master_lines = ['#EXTM3U', '#EXT-X-VERSION:3']
 
-        for tier in QUALITY_TIERS:
+        for tier in target_tiers:
             label = tier['label']
             tier_dir = hls_dir / label
             tier_dir.mkdir(parents=True, exist_ok=True)
@@ -224,13 +369,14 @@ def transcode_lesson_video(lesson):
             key_info_file = tier_dir / 'key_info.txt'
 
             with open(key_info_file, 'w', encoding='utf-8') as kf:
-                kf.write(f"key.bin\n{key_file.resolve()}\n{lesson.aes_iv}\n")
+                kf.write(f"key.bin\n{key_file.resolve().as_posix()}\n{lesson.aes_iv}\n")
 
             cmd = [
                 ffmpeg_bin,
                 '-y',
                 '-i', str(raw_path.resolve()),
-                '-vf', f"scale=-2:{tier['height']}",
+                '-vf', f"scale=trunc(oh*a/2)*2:{tier['height']}",
+                '-pix_fmt', 'yuv420p',
                 '-c:v', 'libx264',
                 '-preset', 'fast',
                 '-b:v', tier['video_bitrate'],
@@ -297,7 +443,7 @@ def transcode_lesson_video(lesson):
             'bandwidth': tier['bandwidth'],
             'encoded': False,
         }
-        for tier in QUALITY_TIERS
+        for tier in target_tiers
     ]
     lesson.transcode_status = 'stream_only'
     lesson.save(

@@ -53,6 +53,12 @@
                     </a>
                 </li>
                 <li class="nav-item">
+                    <a href="{% url 'payments:refund_list' %}" class="sidebar-link">
+                        <span class="sidebar-icon">&#8617;</span>
+                        <span>Refunds &amp; SSLCommerz</span>
+                    </a>
+                </li>
+                <li class="nav-item">
                     <a href="/admin/accounts/user/" class="sidebar-link" target="_blank" rel="noopener">
                         <span class="sidebar-icon">&#128101;</span>
                         <span>Manage Users &nearr;</span>
@@ -80,15 +86,37 @@
                     </a>
                 </li>
                 <li class="nav-item">
+                    <a href="{% url 'courses:instructor_students' %}" class="sidebar-link">
+                        <span class="sidebar-icon">&#128101;</span>
+                        <span>Course Students</span>
+                    </a>
+                </li>
+                <li class="nav-item">
                     <a href="{% url 'assignments:instructor_assignments' %}" class="sidebar-link">
                         <span class="sidebar-icon">&#128221;</span>
                         <span>Grading Queue</span>
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="{% url 'discussions:notifications_list' %}" class="sidebar-link">
-                        <span class="sidebar-icon">&#128276;</span>
-                        <span>Student Questions</span>
+                    <a href="{% url 'enrollments:withdrawal_requests' %}" class="sidebar-link d-flex justify-content-between align-items-center">
+                        <span><span class="sidebar-icon">&#8617;</span> Withdrawal Requests</span>
+                        {% if pending_withdrawals_count %}
+                            <span class="badge bg-warning text-dark">{{ pending_withdrawals_count }}</span>
+                        {% endif %}
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{% url 'payments:refund_list' %}" class="sidebar-link">
+                        <span class="sidebar-icon">&#128179;</span>
+                        <span>Refunds (SSLCommerz)</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{% url 'discussions:notifications_list' %}" class="sidebar-link d-flex justify-content-between align-items-center">
+                        <span><span class="sidebar-icon">&#128276;</span> Notifications</span>
+                        {% if unread_notifications_count %}
+                            <span class="badge bg-dark text-white">{{ unread_notifications_count }}</span>
+                        {% endif %}
                     </a>
                 </li>
 
@@ -113,9 +141,17 @@
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a href="{% url 'discussions:notifications_list' %}" class="sidebar-link">
-                        <span class="sidebar-icon">&#128276;</span>
-                        <span>Notifications</span>
+                    <a href="{% url 'payments:refund_list' %}" class="sidebar-link">
+                        <span class="sidebar-icon">&#128179;</span>
+                        <span>Refunds (SSLCommerz)</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{% url 'discussions:notifications_list' %}" class="sidebar-link d-flex justify-content-between align-items-center">
+                        <span><span class="sidebar-icon">&#128276;</span> Notifications</span>
+                        {% if unread_notifications_count %}
+                            <span class="badge bg-dark text-white">{{ unread_notifications_count }}</span>
+                        {% endif %}
                     </a>
                 </li>
             {% endif %}

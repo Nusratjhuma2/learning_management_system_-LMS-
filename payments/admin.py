@@ -1,6 +1,6 @@
 from django.contrib import admin
 from enrollments.models import Enrollment
-from .models import Coupon, Order, PaymentTransaction
+from .models import Coupon, Order, PaymentTransaction, RevenueLedger
 
 
 class PaymentTransactionInline(admin.TabularInline):
@@ -46,15 +46,28 @@ class OrderAdmin(admin.ModelAdmin):
             count += 1
         self.message_user(request, f"Marked {count} order(s) as COMPLETED and granted course enrollments.")
 
-    @admin.action(description="Mark selected orders as REFUNDED & revoke course enrollment")
+    @admin.action(description="Mark selected orders as REFUNDED (calls gateway/SSLCommerz) & revoke enrollment")
     def mark_as_refunded(self, request, queryset):
+        from .services.orders import refund_order_via_gateway
+        from .services.sslcommerz import SSLCommerzError
+
         count = 0
+        errors = []
         for order in queryset:
-            order.status = Order.Status.REFUNDED
-            order.save()
-            Enrollment.objects.filter(student=order.user, course=order.course).delete()
-            count += 1
-        self.message_user(request, f"Marked {count} order(s) as REFUNDED and revoked enrollments.")
+            try:
+                _, refunded, _ = refund_order_via_gateway(
+                    order,
+                    reason="Admin refund action",
+                    approved_by=request.user,
+                )
+                if refunded:
+                    count += 1
+            except SSLCommerzError as exc:
+                errors.append(f"{order.order_id}: {exc}")
+        if count:
+            self.message_user(request, f"Refunded {count} order(s) and revoked enrollments.")
+        for err in errors:
+            self.message_user(request, f"Refund failed for {err}", level='error')
 
 
 @admin.register(PaymentTransaction)
@@ -62,4 +75,12 @@ class PaymentTransactionAdmin(admin.ModelAdmin):
     list_display = ['transaction_reference', 'order', 'gateway', 'created_at']
     list_filter = ['gateway', 'created_at']
     search_fields = ['transaction_reference', 'order__order_id', 'order__user__username']
+    readonly_fields = ['created_at']
+
+
+@admin.register(RevenueLedger)
+class RevenueLedgerAdmin(admin.ModelAdmin):
+    list_display = ['order', 'entry_type', 'from_user', 'to_user', 'amount', 'created_at']
+    list_filter = ['entry_type', 'created_at']
+    search_fields = ['order__order_id', 'from_user__username', 'to_user__username', 'note']
     readonly_fields = ['created_at']

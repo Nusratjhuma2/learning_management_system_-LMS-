@@ -1,0 +1,64 @@
+<!-- Course Header & Key Highlights Card -->
+<div id="course-highlights-card" class="card p-4 mb-4">
+    <div class="d-flex align-items-center justify-content-between mb-2">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            {% if course.category %}
+                <span class="badge">{{ course.category.name }}</span>
+            {% endif %}
+            <span class="badge bg-light text-dark border">{{ course.get_level_display }}</span>
+            <span class="text-muted small">Language: {{ course.language }}</span>
+        </div>
+        <div class="d-flex align-items-center gap-1 small text-warning fw-bold">
+            <span>&#9733; {{ avg_rating }}</span>
+            <span class="text-muted fw-normal">({{ reviews_count }} review{{ reviews_count|pluralize }})</span>
+        </div>
+    </div>
+
+    <h2 class="h3 fw-bold text-dark mb-1">{{ course.title }}</h2>
+    <p class="text-muted small mb-3">
+        Taught by
+        <a href="{% url 'accounts:instructor_detail' course.instructor.username %}"
+           class="text-dark fw-semibold text-decoration-none border-bottom border-secondary"
+           title="View Instructor Profile">Prof. {{ course.instructor.get_full_name|default:course.instructor.username }}</a>
+        &bull; Updated {{ course.updated_at|date:"M Y" }}
+    </p>
+
+    <div class="course-highlights-box p-3 rounded-3 border mb-3">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <h6 class="fw-bold text-dark mb-0">Key Course Highlights</h6>
+            <span class="badge bg-white text-dark border">
+                {{ curriculum.total_modules }} Module{{ curriculum.total_modules|pluralize }} &bull; {{ curriculum.total_lessons }} Lecture{{ curriculum.total_lessons|pluralize }}
+            </span>
+        </div>
+
+        {% if course_highlights %}
+            <div class="row g-2">
+                {% for point in course_highlights %}
+                    <div class="col-md-6">
+                        <div class="course-highlight-item d-flex align-items-start gap-2">
+                            <span class="course-highlight-check fw-bold flex-shrink-0">&check;</span>
+                            <span class="small text-dark">{{ point }}</span>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <ul class="list-unstyled mb-0 small text-secondary d-flex flex-column gap-1">
+                <li><strong class="text-dark">&check;</strong> Structured modules with progressive milestones</li>
+                <li><strong class="text-dark">&check;</strong> Video lectures with synced dynamic transcripts</li>
+                <li><strong class="text-dark">&check;</strong> Quizzes, assignments &amp; verified completion certificate</li>
+            </ul>
+        {% endif %}
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 small">
+        <div class="d-flex flex-wrap gap-2 text-muted">
+            <span>&bull; {{ course.get_level_display }} Level</span>
+            <span>&bull; {{ course.language }}</span>
+            <span>&bull; Verified Certificate</span>
+        </div>
+        <a href="#course-full-details" class="fw-semibold text-dark text-decoration-none">
+            {% if has_more_highlights %}Full course overview &amp; requirements &darr;{% else %}Course details &amp; requirements &darr;{% endif %}
+        </a>
+    </div>
+</div>

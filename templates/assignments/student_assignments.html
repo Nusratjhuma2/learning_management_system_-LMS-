@@ -1,0 +1,177 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}My Assignments | Student Portal | LMS{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/student_dashboard.css' %}?v=20261130">
+{% endblock %}
+
+{% block main_class %}container-fluid px-3 px-md-4 px-xl-5 my-4{% endblock %}
+
+{% block content %}
+<div class="student-dashboard-container">
+    <div class="student-welcome-banner mb-4">
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                    <span class="lms-role-badge badge rounded-pill {{ role_theme.badge|default:'bg-sky-100 text-sky-700' }}">STUDENT ASSIGNMENTS</span>
+                    <span class="badge bg-light text-dark border">Coursework Submissions &amp; Grades</span>
+                </div>
+                <h1 class="h3 fw-bold text-dark mb-1">My Practical Assignments</h1>
+                <p class="text-muted small mb-0">
+                    Track deadlines, upload project files or repository links, and review instructor feedback across all enrolled courses.
+                </p>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="stat-pill-box text-center">
+                    <span class="stat-pill-label">Pending</span>
+                    <div class="stat-pill-value text-dark">{{ counts.pending }}</div>
+                    <span class="stat-pill-sub">{{ counts.overdue }} overdue</span>
+                </div>
+                <div class="stat-pill-box text-center">
+                    <span class="stat-pill-label">Submitted</span>
+                    <div class="stat-pill-value text-dark">{{ counts.submitted }}</div>
+                    <span class="stat-pill-sub">Awaiting review</span>
+                </div>
+                <div class="stat-pill-box text-center">
+                    <span class="stat-pill-label">Graded</span>
+                    <div class="stat-pill-value text-dark">{{ counts.graded }}</div>
+                    <span class="stat-pill-sub">of {{ counts.total }} total</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm rounded-3 p-4 bg-white dynamic-dashboard-card mb-4">
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 pb-3 mb-3 border-bottom">
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'assignments:student_assignments' %}?status=all{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'all' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    All ({{ counts.total }})
+                </a>
+                <a href="{% url 'assignments:student_assignments' %}?status=pending{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'pending' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    Pending ({{ counts.pending }})
+                </a>
+                <a href="{% url 'assignments:student_assignments' %}?status=overdue{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'overdue' %}btn-danger{% else %}btn-outline-danger{% endif %}">
+                    Past Due ({{ counts.overdue }})
+                </a>
+                <a href="{% url 'assignments:student_assignments' %}?status=submitted{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'submitted' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    Submitted ({{ counts.submitted }})
+                </a>
+                <a href="{% url 'assignments:student_assignments' %}?status=graded{% if active_course %}&amp;course={{ active_course|urlencode }}{% endif %}"
+                   class="btn btn-sm {% if active_status == 'graded' %}btn-dark{% else %}btn-outline-secondary{% endif %}">
+                    Graded ({{ counts.graded }})
+                </a>
+            </div>
+
+            <form method="get" class="d-flex flex-wrap align-items-center gap-2">
+                <input type="hidden" name="status" value="{{ active_status }}">
+                <select name="course" class="form-select form-select-sm w-auto" aria-label="Filter assignments by course">
+                    <option value="">All Enrolled Courses</option>
+                    {% for c in courses %}
+                        <option value="{{ c.slug }}" {% if active_course == c.slug %}selected{% endif %}>{{ c.title }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-dark">Filter</button>
+                {% if active_status != 'all' or active_course %}
+                    <a href="{% url 'assignments:student_assignments' %}" class="btn btn-sm btn-link text-secondary text-decoration-none">Reset</a>
+                {% endif %}
+            </form>
+        </div>
+
+        {% if items %}
+            <div class="d-flex flex-column gap-3">
+                {% for item in items %}
+                    <div class="p-3 bg-light rounded-3 border d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                        <div class="flex-grow-1">
+                            <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                <span class="badge bg-dark text-white">Assignment</span>
+                                <a href="{% url 'courses:course_detail' item.course.slug %}" class="badge bg-white text-dark border text-decoration-none">
+                                    {{ item.course.title }}
+                                </a>
+                                {% if item.module %}
+                                    <span class="badge bg-white text-secondary border">{{ item.module.title }}</span>
+                                {% endif %}
+                                {% if item.status_key == 'graded' %}
+                                    <span class="badge bg-success text-white">
+                                        &check; Graded ({{ item.submission.score }}/{{ item.assignment.max_score }})
+                                    </span>
+                                {% elif item.status_key == 'submitted' %}
+                                    <span class="badge bg-primary text-white">Submitted &bull; Pending Grading</span>
+                                {% elif item.status_key == 'overdue' %}
+                                    <span class="badge bg-danger text-white">Past Due</span>
+                                {% else %}
+                                    <span class="badge bg-warning text-dark">Action Required</span>
+                                {% endif %}
+                                {% if not item.is_unlocked %}
+                                    <span class="badge bg-secondary text-white">&#128274; Module Locked</span>
+                                {% endif %}
+                            </div>
+
+                            <h2 class="h6 fw-bold text-dark mb-1">{{ item.assignment.title }}</h2>
+
+                            <div class="text-muted small d-flex flex-wrap gap-3">
+                                <span>Max Score: <strong class="text-dark">{{ item.assignment.max_score }} pts</strong></span>
+                                <span>
+                                    Due:
+                                    <strong class="text-dark">
+                                        {% if item.assignment.due_date %}{{ item.assignment.due_date|date:"M d, Y H:i" }}{% else %}No deadline{% endif %}
+                                    </strong>
+                                </span>
+                                {% if item.assignment.repo_url_required %}
+                                    <span>Repository URL required</span>
+                                {% endif %}
+                                {% if item.submission %}
+                                    <span>Submitted: <strong class="text-dark">{{ item.submission.submitted_at|date:"M d, Y H:i" }}</strong></span>
+                                {% endif %}
+                            </div>
+
+                            {% if item.submission and item.submission.feedback %}
+                                <div class="mt-2 p-2 bg-white rounded border small text-secondary">
+                                    <strong class="text-dark">Instructor Feedback:</strong> {{ item.submission.feedback|truncatewords:24 }}
+                                </div>
+                            {% elif not item.is_unlocked and item.lock_reason %}
+                                <div class="mt-2 small text-muted">{{ item.lock_reason }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <a href="{% url 'courses:course_detail' item.course.slug %}" class="btn btn-outline-secondary btn-sm">
+                                Course
+                            </a>
+                            {% if not item.is_unlocked %}
+                                <span class="btn btn-outline-secondary btn-sm disabled" aria-disabled="true">&#128274; Locked</span>
+                            {% elif item.status_key == 'graded' %}
+                                <a href="{{ item.detail_url }}" class="btn btn-outline-dark btn-sm">View Feedback &rarr;</a>
+                            {% elif item.status_key == 'submitted' %}
+                                <a href="{{ item.detail_url }}" class="btn btn-outline-dark btn-sm">Update Submission</a>
+                            {% else %}
+                                <a href="{{ item.detail_url }}" class="btn btn-dark btn-sm">Submit Work &rarr;</a>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="text-center py-5 text-muted">
+                <h5 class="fw-bold text-dark mb-1">No Matching Assignments</h5>
+                <p class="small mb-3">
+                    {% if counts.total == 0 %}
+                        None of your enrolled courses have published assignments yet.
+                    {% else %}
+                        Try clearing your active status or course filters to see all assignments.
+                    {% endif %}
+                </p>
+                <div class="d-flex justify-content-center gap-2 flex-wrap">
+                    <a href="{% url 'dashboard:student_dashboard' %}" class="btn btn-outline-secondary btn-sm">Return to Dashboard</a>
+                    <a href="{% url 'courses:course_list' %}" class="btn btn-dark btn-sm">Browse Courses</a>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

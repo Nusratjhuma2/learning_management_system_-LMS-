@@ -29,8 +29,17 @@
                     <a href="{% url 'assignments:instructor_assignments' %}" class="btn btn-secondary btn-sm">
                         Assignment Portal
                     </a>
+                    <a href="{% url 'courses:instructor_students' %}" class="btn btn-secondary btn-sm">
+                        Course Students
+                    </a>
                     <a href="{% url 'payments:coupon_list' %}" class="btn btn-secondary btn-sm d-inline-flex align-items-center gap-1">
                         <span>🎟️</span> Coupons
+                    </a>
+                    <a href="{% url 'enrollments:withdrawal_requests' %}" class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1">
+                        <span>&#8617;</span> Withdrawals
+                        {% if pending_withdrawals %}
+                            <span class="badge bg-warning text-dark">{{ pending_withdrawals.count }}</span>
+                        {% endif %}
                     </a>
                 </div>
             </div>
@@ -61,9 +70,10 @@
             </div>
             <div class="col-6 col-md-3">
                 <div class="card border-0 shadow-sm p-3 bg-white text-center" style="border: 1px solid #e2e8f0 !important; border-radius: 10px;">
-                    <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Course Earnings</div>
-                    <div class="fs-3 fw-bold text-dark mt-1">${{ total_revenue|float    mat:2 }}</div>
-                    <span class="badge bg-light text-dark border mt-1" style="font-size: 0.65rem;">Gross Revenue</span>
+                    <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Total Revenue Earnings</div>
+                    <div class="fs-3 fw-bold text-dark mt-1">${{ total_revenue|floatformat:2 }}</div>
+                    <span class="badge bg-light text-dark border mt-1" style="font-size: 0.65rem;">90% Net Share &middot; Gross ${{ gross_revenue|floatformat:2 }}</span>
+                    <div class="text-muted mt-1" style="font-size: 0.7rem;">Account Wallet: <strong class="text-dark">${{ request.user.wallet_balance|floatformat:2 }}</strong></div>
                 </div>
             </div>
         </div>
@@ -108,12 +118,21 @@
                                                 <span class="badge bg-light text-secondary border">Draft</span>
                                             {% endif %}
                                         </td>
-                                        <td class="fw-semibold text-dark">{{ course.student_count }} Students</td>
+                                        <td class="fw-semibold text-dark">
+                                            <a href="{% url 'courses:course_students' course.slug %}" class="text-dark text-decoration-none">
+                                                {{ course.student_count }} Student{{ course.student_count|pluralize }}
+                                            </a>
+                                        </td>
                                         <td class="text-muted">{{ course.modules.count }} mod / {{ course.lessons.count }} les</td>
                                         <td class="text-end">
-                                            <a href="{% url 'courses:course_update' course.slug %}" class="btn btn-sm btn-secondary py-1 px-2" style="font-size: 0.75rem;">
-                                                Edit
-                                            </a>
+                                            <div class="d-inline-flex gap-1">
+                                                <a href="{% url 'courses:course_students' course.slug %}" class="btn btn-sm btn-outline-dark py-1 px-2" style="font-size: 0.75rem;">
+                                                    Students
+                                                </a>
+                                                <a href="{% url 'courses:course_update' course.slug %}" class="btn btn-sm btn-secondary py-1 px-2" style="font-size: 0.75rem;">
+                                                    Edit
+                                                </a>
+                                            </div>
                                         </td>
                                     </tr>
                                 {% empty %}
@@ -121,6 +140,135 @@
                                         <td colspan="5" class="text-center py-4 text-muted">
                                             <p class="mb-1">&#128218; You have not created any courses yet.</p>
                                             <a href="{% url 'courses:course_create' %}" class="btn btn-dark btn-sm">+ Create Your First Course</a>
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Pending Course Withdrawal Requests -->
+                <div class="card border-0 shadow-sm rounded-3 p-4 mb-4 bg-white" style="border: 1px solid #e2e8f0 !important;">
+                    <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                        <div>
+                            <h5 class="fw-bold text-dark mb-0">&#8617; Course Withdrawal Requests</h5>
+                            <small class="text-muted">Accepting refunds the student and removes them from the course</small>
+                        </div>
+                        <a href="{% url 'enrollments:withdrawal_requests' %}" class="btn btn-sm btn-outline-dark">
+                            View All ({{ pending_withdrawals.count }} Pending)
+                        </a>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0 small">
+                            <thead class="table-light text-uppercase text-secondary" style="font-size: 0.725rem;">
+                                <tr>
+                                    <th>Student</th>
+                                    <th>Course</th>
+                                    <th>Refund</th>
+                                    <th>Reason</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for req in pending_withdrawals %}
+                                    <tr>
+                                        <td class="fw-semibold text-dark">{{ req.student.get_full_name|default:req.student.username }}</td>
+                                        <td>{{ req.course.title|truncatechars:28 }}</td>
+                                        <td>
+                                            {% if req.refund_amount > 0 %}
+                                                <span class="fw-bold text-dark">${{ req.refund_amount }}</span>
+                                                <div class="text-muted" style="font-size: 0.7rem;">
+                                                    {% if req.status == 'instructor_approved' %}
+                                                        <span class="badge bg-info-subtle text-info-emphasis border">Paid Admin &mdash; Awaiting Admin Refund</span>
+                                                    {% else %}
+                                                        Your 90% share: ${{ req.instructor_paid_amount|default:req.refund_amount }}
+                                                    {% endif %}
+                                                </div>
+                                            {% else %}
+                                                <span class="badge bg-light text-secondary border">Free</span>
+                                            {% endif %}
+                                        </td>
+                                        <td class="text-muted">{{ req.reason|default:"—"|truncatechars:40 }}</td>
+                                        <td class="text-end">
+                                            {% if req.status == 'pending' %}
+                                                <div class="d-inline-flex gap-1">
+                                                    <form method="post" action="{% url 'enrollments:approve_withdrawal' req.pk %}" data-processing-popup="true">
+                                                        {% csrf_token %}
+                                                        <input type="hidden" name="next" value="{% url 'dashboard:instructor_dashboard' %}">
+                                                        <button type="submit" class="btn btn-sm btn-dark py-1 px-2" style="font-size: 0.75rem;">
+                                                            {% if req.refund_amount > 0 %}Accept &amp; Pay Admin{% else %}Accept{% endif %}
+                                                        </button>
+                                                    </form>
+                                                    <form method="post" action="{% url 'enrollments:reject_withdrawal' req.pk %}" data-processing-popup="true">
+                                                        {% csrf_token %}
+                                                        <input type="hidden" name="next" value="{% url 'dashboard:instructor_dashboard' %}">
+                                                        <button type="submit" class="btn btn-sm btn-outline-danger py-1 px-2" style="font-size: 0.75rem;">
+                                                            Decline
+                                                        </button>
+                                                    </form>
+                                                </div>
+                                            {% else %}
+                                                <span class="badge bg-light text-dark border" style="font-size: 0.72rem;">Awaiting Admin Refund</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="5" class="text-center py-3 text-muted">
+                                            No pending withdrawal requests.
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Recent Purchases & Revenue Split History -->
+                <div class="card border-0 shadow-sm bg-white mb-4" style="border: 1px solid #e2e8f0 !important; border-radius: 10px;">
+                    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-bottom: 1px solid #e2e8f0;">
+                        <div>
+                            <h6 class="fw-bold mb-0 text-dark">Recent Purchases &amp; Revenue Split History</h6>
+                            <small class="text-muted">Student pays Admin (100%) &rarr; 90% credited to your account, 10% Admin platform fee</small>
+                        </div>
+                        <span class="badge bg-light text-dark border">10% Admin Split: ${{ admin_share_total|floatformat:2 }}</span>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" style="font-size: 0.85rem;">
+                            <thead class="table-light text-muted text-uppercase" style="font-size: 0.72rem;">
+                                <tr>
+                                    <th>Student</th>
+                                    <th>Course</th>
+                                    <th>Gross (Admin)</th>
+                                    <th>Instructor (90%)</th>
+                                    <th>Admin (10%)</th>
+                                    <th class="text-end">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for order in recent_purchases %}
+                                    <tr>
+                                        <td class="fw-semibold text-dark">{{ order.user.get_full_name|default:order.user.username }}</td>
+                                        <td>{{ order.course.title|truncatechars:30 }}</td>
+                                        <td class="text-muted">${{ order.final_amount|floatformat:2 }}</td>
+                                        <td class="fw-bold text-success">${{ order.instructor_share_amount|floatformat:2 }}</td>
+                                        <td class="fw-semibold text-dark">${{ order.admin_share_amount|floatformat:2 }}</td>
+                                        <td class="text-end">
+                                            {% if order.status == 'completed' %}
+                                                <span class="badge bg-success-subtle text-success-emphasis border">Settled</span>
+                                            {% elif order.status == 'refunded' %}
+                                                <span class="badge bg-secondary-subtle text-secondary-emphasis border">Refunded</span>
+                                            {% else %}
+                                                <span class="badge bg-light text-dark border">{{ order.status|title }}</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% empty %}
+                                    <tr>
+                                        <td colspan="6" class="text-center py-3 text-muted">
+                                            No course purchases recorded yet.
                                         </td>
                                     </tr>
                                 {% endfor %}

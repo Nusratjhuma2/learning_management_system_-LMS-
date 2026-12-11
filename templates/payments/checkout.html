@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Checkout: {{ course.title }} | LMS{% endblock %}
 
@@ -11,7 +12,13 @@
     </ol>
 </nav>
 
-<div class="row g-4 justify-content-center">
+<div class="row g-4 justify-content-center"
+     data-payment-checkout="true"
+     data-order-id="{{ order.order_id }}"
+     data-course-slug="{{ course.slug }}"
+     data-remaining-seconds="{{ remaining_session_seconds|default:600 }}"
+     data-home-url="{% url 'courses:course_list' %}"
+     data-checkout-url="{% url 'payments:checkout' course.slug %}">
     <!-- Order Summary Column -->
     <div class="col-lg-6">
         <div class="card border-0 shadow-sm rounded-3 p-4 p-md-5 mb-4">
@@ -66,6 +73,7 @@
 
             <!-- Coupon Input Form -->
             <form method="get" class="mt-4">
+                <input type="hidden" name="sid" value="{{ order.order_id }}">
                 <label class="form-label small fw-semibold text-dark">Have a promotional coupon?</label>
                 <div class="input-group">
                     <input type="text" name="coupon" class="form-control" placeholder="Enter coupon code" value="{{ coupon_code }}">
@@ -84,17 +92,56 @@
     <div class="col-lg-5">
         <div class="card border-0 shadow-sm rounded-3 p-4 p-md-5">
             <h5 class="fw-bold text-dark mb-1">Select Payment Gateway</h5>
-            <p class="text-muted small mb-4">Choose your preferred transaction provider for immediate enrollment authorization.</p>
+            <p class="text-muted small mb-3">Choose your preferred transaction provider for immediate enrollment authorization.</p>
+
+            <div class="alert alert-light border d-flex justify-content-between align-items-center py-2 px-3 mb-4 small">
+                <span class="text-secondary">
+                    <strong class="text-dark">Payment Session Window:</strong> {{ session_timeout_minutes|default:10 }} minutes
+                </span>
+                <span class="badge bg-dark text-white font-monospace fs-6" id="paymentSessionCountdown">10:00</span>
+            </div>
 
             <form method="post" action="{% url 'payments:process_payment' order.order_id %}">
                 {% csrf_token %}
 
                 <div class="d-flex flex-column gap-3 mb-4">
+                    <!-- SSLCommerz Gateway -->
+                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_ssl">
+                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_ssl" value="sslcommerz" {% if sslcommerz_configured %}checked{% endif %}>
+                        <div class="flex-grow-1">
+                            <div class="fw-bold text-dark small">SSLCommerz Gateway</div>
+                            <div class="text-muted small">Cards, bKash, Nagad, Rocket &amp; Net Banking ({{ sslcommerz_currency }})</div>
+                        </div>
+                        {% if sslcommerz_configured %}
+                            <span class="badge bg-dark text-white">
+                                {% if sslcommerz_is_sandbox %}Sandbox{% else %}Live{% endif %} &bull; {{ sslcommerz_currency }}
+                            </span>
+                        {% else %}
+                            <span class="badge bg-warning text-dark">Needs Password</span>
+                        {% endif %}
+                    </label>
+
+                    <!-- shurjoPay Gateway -->
+                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_shurjopay">
+                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_shurjopay" value="shurjopay">
+                        <div class="flex-grow-1">
+                            <div class="fw-bold text-dark small">shurjoPay Gateway</div>
+                            <div class="text-muted small">Cards, bKash, Nagad, Rocket &amp; Internet Banking ({{ shurjopay_currency }})</div>
+                        </div>
+                        {% if shurjopay_configured %}
+                            <span class="badge bg-success text-white">
+                                {% if shurjopay_is_sandbox %}Sandbox{% else %}Live{% endif %} &bull; {{ shurjopay_currency }}
+                            </span>
+                        {% else %}
+                            <span class="badge bg-warning text-dark">Needs Setup</span>
+                        {% endif %}
+                    </label>
+
                     <!-- Mock Instant Gateway -->
                     <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_mock">
-                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_mock" value="mock" checked>
+                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_mock" value="mock" {% if not sslcommerz_configured %}checked{% endif %}>
                         <div class="flex-grow-1">
-                            <div class="fw-bold text-dark small">Direct Instant Sandbox (Recommended)</div>
+                            <div class="fw-bold text-dark small">Direct Instant Sandbox (Simulated)</div>
                             <div class="text-muted small">One-click simulated academic enrollment</div>
                         </div>
                         <span class="badge bg-white text-dark border">Test Mode</span>
@@ -117,16 +164,14 @@
                             <div class="text-muted small">Instant payment via bKash gateway</div>
                         </div>
                     </label>
-
-                    <!-- SSLCommerz Gateway -->
-                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_ssl">
-                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_ssl" value="sslcommerz">
-                        <div class="flex-grow-1">
-                            <div class="fw-bold text-dark small">SSLCommerz Gateway</div>
-                            <div class="text-muted small">Net Banking, Mobile Banking, UnionPay</div>
-                        </div>
-                    </label>
                 </div>
+
+                {% if not sslcommerz_configured %}
+                    <div class="alert alert-warning small py-2 px-3 mb-3">
+                        <strong>SSLCommerz Setup Needed:</strong> Add your Sandbox Store Password to
+                        <code>SSLCOMMERZ_STORE_PASSWD</code> in <code>.env</code> to redirect to the live SSLCommerz Sandbox checkout.
+                    </div>
+                {% endif %}
 
                 <div class="p-3 bg-white rounded-3 border text-muted small mb-4">
                     <div>&bull; Instant 256-bit encrypted checkout authorization.</div>
@@ -140,5 +185,9 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/payment_guard.js' %}?v=20261212"></script>
 {% endblock %}
 

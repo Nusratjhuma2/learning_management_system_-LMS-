@@ -130,19 +130,22 @@
             </div>
         </div>
 
-        <!-- 3. Tuition Revenue -->
+        <!-- 3. Admin Revenue & 90/10 Split -->
         <div class="col-6 col-md-3">
             <div class="gw-stat-card">
                 <div>
                     <div class="d-flex justify-content-between align-items-center">
-                        <span class="gw-stat-label">Tuition Revenue</span>
-                        <div class="gw-stat-icon-wrap" title="Total completed student purchase volume">&#128181;</div>
+                        <span class="gw-stat-label">Admin Revenue (10%)</span>
+                        <div class="gw-stat-icon-wrap" title="Admin 10% platform revenue share &amp; gross student payments">&#128181;</div>
                     </div>
-                    <div class="gw-stat-value" id="stat-total-volume">${{ total_volume|floatformat:2 }}</div>
+                    <div class="gw-stat-value" id="stat-admin-net-revenue">${{ admin_net_revenue|floatformat:2 }}</div>
                 </div>
                 <div>
-                    <span class="gw-stat-subtext">
-                        <strong>{{ pending_orders }}</strong> Pending Orders
+                    <span class="gw-stat-subtext d-block">
+                        Gross: <strong id="stat-total-volume">${{ total_volume|floatformat:2 }}</strong> &middot; Inst 90%: <strong id="stat-instructor-payout">${{ instructor_payout_total|floatformat:2 }}</strong>
+                    </span>
+                    <span class="gw-stat-subtext d-block">
+                        Wallet: <strong>${{ request.user.wallet_balance|floatformat:2 }}</strong> &middot; <strong>{{ pending_orders }}</strong> Pending
                     </span>
                 </div>
             </div>
@@ -440,13 +443,83 @@
             </div>
         </div>
 
+        <!-- Two-Stage Withdrawal & Refund Queue -->
+        <div class="col-12">
+            <div class="gw-card">
+                <div class="gw-card-header">
+                    <div>
+                        <h6>&#128179; Two-Stage Student Refund &amp; Withdrawal Queue</h6>
+                        <p>Stage 1: Instructor accepts &amp; remits 90% share to Admin &rarr; Stage 2: Admin refunds 100% to student account</p>
+                    </div>
+                    <span class="gw-badge-gray">{{ withdrawal_queue|length }} Active Requests</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-gw align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Student</th>
+                                <th>Course &amp; Instructor</th>
+                                <th>Total Refund</th>
+                                <th>Split (90% / 10%)</th>
+                                <th>Stage</th>
+                                <th class="text-end">Admin Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for wreq in withdrawal_queue %}
+                                <tr>
+                                    <td class="fw-semibold text-dark text-nowrap">{{ wreq.student.get_full_name|default:wreq.student.username }}</td>
+                                    <td>
+                                        <div class="fw-semibold text-dark text-truncate" style="max-width: 240px;" title="{{ wreq.course.title }}">{{ wreq.course.title }}</div>
+                                        <small class="text-muted">Instructor: {{ wreq.course.instructor.username }}</small>
+                                    </td>
+                                    <td class="fw-bold text-dark text-nowrap">
+                                        {% if wreq.refund_amount > 0 %}${{ wreq.refund_amount|floatformat:2 }}{% else %}Free{% endif %}
+                                    </td>
+                                    <td class="text-nowrap small text-muted">
+                                        Inst: ${{ wreq.instructor_paid_amount|floatformat:2 }} &middot; Admin: ${{ wreq.admin_share_refund|floatformat:2 }}
+                                    </td>
+                                    <td class="text-nowrap">
+                                        {% if wreq.status == 'instructor_approved' %}
+                                            <span class="badge bg-info-subtle text-info-emphasis border">Ready for Admin Refund</span>
+                                        {% else %}
+                                            <span class="gw-badge-gray">Waiting Instructor Acceptance</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        {% if wreq.status == 'instructor_approved' %}
+                                            <form method="post" action="{% url 'enrollments:admin_refund_withdrawal' wreq.pk %}" data-processing-popup="true" class="d-inline">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="next" value="{% url 'dashboard:admin_dashboard' %}">
+                                                <button type="submit" class="btn btn-sm btn-dark py-1 px-2" style="font-size: 0.75rem;">
+                                                    Refund Student Account
+                                                </button>
+                                            </form>
+                                        {% else %}
+                                            <span class="text-muted small">Pending Instructor</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td colspan="6" class="text-center py-3 text-muted small">
+                                        No pending two-stage refund requests right now.
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
         <!-- Recent Financial Orders -->
         <div class="col-lg-6">
             <div class="gw-card">
                 <div class="gw-card-header">
                     <div>
-                        <h6>🧾 Recent Student Orders</h6>
-                        <p>Latest course purchases and payment statuses</p>
+                        <h6>🧾 Recent Student Orders (90% / 10% Split)</h6>
+                        <p>Student pays Admin (100%) &rarr; 90% Instructor account &middot; 10% Admin account</p>
                     </div>
                     <span class="gw-badge-gray">Recent 10 Orders</span>
                 </div>
@@ -455,10 +528,12 @@
                     <table class="table table-gw align-middle mb-0">
                         <thead>
                             <tr>
-                                <th style="width: 25%;">Student</th>
-                                <th style="width: 40%;">Course</th>
-                                <th style="width: 17%;">Amount</th>
-                                <th style="width: 18%;" class="text-end">Status</th>
+                                <th>Student</th>
+                                <th>Course &amp; Instructor</th>
+                                <th>Gross</th>
+                                <th>Inst (90%)</th>
+                                <th>Admin (10%)</th>
+                                <th class="text-end">Status</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -466,9 +541,12 @@
                                 <tr>
                                     <td class="fw-semibold text-dark text-nowrap">{{ order.user.username }}</td>
                                     <td class="text-muted">
-                                        <div class="text-truncate" style="max-width: 220px;" title="{{ order.course.title }}">{{ order.course.title }}</div>
+                                        <div class="text-truncate text-dark" style="max-width: 180px;" title="{{ order.course.title }}">{{ order.course.title }}</div>
+                                        <small class="text-muted">@{{ order.course.instructor.username }}</small>
                                     </td>
-                                    <td class="fw-bold text-dark text-nowrap">${{ order.final_amount }}</td>
+                                    <td class="fw-bold text-dark text-nowrap">${{ order.final_amount|floatformat:2 }}</td>
+                                    <td class="fw-semibold text-success text-nowrap">${{ order.instructor_share_amount|floatformat:2 }}</td>
+                                    <td class="fw-semibold text-dark text-nowrap">${{ order.admin_share_amount|floatformat:2 }}</td>
                                     <td class="text-end text-nowrap">
                                         {% if order.status == 'completed' %}
                                             <span class="gw-badge-success">&check; Paid</span>
@@ -476,6 +554,8 @@
                                             <span class="gw-badge-gray">&bull; Pending</span>
                                         {% elif order.status == 'failed' %}
                                             <span class="badge bg-danger text-white rounded-pill px-2 py-1">&times; Failed</span>
+                                        {% elif order.status == 'refunded' %}
+                                            <span class="badge bg-secondary text-white rounded-pill px-2 py-1">Refunded</span>
                                         {% else %}
                                             <span class="gw-badge-gray">{{ order.status|title }}</span>
                                         {% endif %}
@@ -483,7 +563,7 @@
                                 </tr>
                             {% empty %}
                                 <tr>
-                                    <td colspan="4" class="text-center py-4 text-muted small">
+                                    <td colspan="6" class="text-center py-4 text-muted small">
                                         No course orders have been placed yet.
                                     </td>
                                 </tr>

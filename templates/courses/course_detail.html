@@ -4,7 +4,8 @@
 {% block title %}{{ course.title }} - LMS{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/course_detail.css' %}?v=20261125">
+<link rel="stylesheet" href="{% static 'css/lesson_detail.css' %}?v=20261209f">
+<link rel="stylesheet" href="{% static 'css/course_detail.css' %}?v=20261209g">
 {% endblock %}
 
 {% block content %}
@@ -20,442 +21,22 @@
 </nav>
 
 <div class="row g-4">
-    <!-- Left Column: Syllabus, Modules & Reviews -->
+    <!-- Left Column: Syllabus, Highlights, Overview & Reviews -->
     <div class="col-lg-8">
-        <!-- Course Header Card -->
-        <div class="card p-4 mb-4">
-            <div class="d-flex align-items-center justify-content-between mb-2">
-                <div class="d-flex align-items-center gap-2">
-                    {% if course.category %}
-                        <span class="badge">{{ course.category.name }}</span>
-                    {% endif %}
-                    <span class="badge bg-light text-dark border">{{ course.get_level_display }}</span>
-                    <span class="text-muted small">Language: {{ course.language }}</span>
-                </div>
-                <div class="d-flex align-items-center gap-1 small text-warning fw-bold">
-                    <span>★ {{ avg_rating }}</span>
-                    <span class="text-muted fw-normal">({{ reviews_count }} review{{ reviews_count|pluralize }})</span>
-                </div>
-            </div>
-            
-            <h2 class="h3 fw-bold text-dark mb-2">{{ course.title }}</h2>
-            <p class="text-muted small mb-3">Taught by <a href="{% url 'accounts:instructor_detail' course.instructor.username %}" class="text-dark fw-semibold text-decoration-none border-bottom border-secondary" title="View Instructor Profile">Prof. {{ course.instructor.get_full_name|default:course.instructor.username }}</a> • Updated {{ course.updated_at|date:"M Y" }}</p>
-            
-            <div class="text-secondary leading-relaxed mb-4">
-                {{ course.description|linebreaks }}
-            </div>
-
-            {% if course.what_you_will_learn %}
-                <div class="p-3 bg-light rounded-3 border mb-3">
-                    <h6 class="fw-bold text-dark mb-2">What You Will Learn</h6>
-                    <div class="text-secondary small leading-relaxed">
-                        {{ course.what_you_will_learn|linebreaks }}
-                    </div>
-                </div>
-            {% endif %}
-
-            {% if course.requirements %}
-                <div class="p-3 bg-light rounded-3 border mb-0">
-                    <h6 class="fw-bold text-dark mb-2">Prerequisites & Requirements</h6>
-                    <div class="text-secondary small leading-relaxed">
-                        {{ course.requirements|linebreaks }}
-                    </div>
-                </div>
-            {% endif %}
-        </div>
-
-        <!-- Prerequisites Alert (if any exist) -->
-        {% if prerequisites %}
-            <div class="card p-4 mb-4 border-start border-3 {% if prereqs_satisfied %}border-dark{% else %}border-warning{% endif %}">
-                <h5 class="fw-bold text-dark mb-2">Formal Course Prerequisites</h5>
-                <p class="text-muted small mb-3">The following course(s) must be completed before you can enroll in this program:</p>
-                <ul class="list-group list-group-flush small mb-0">
-                    {% for p in prerequisites %}
-                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
-                            <a href="{% url 'courses:course_detail' p.required_course.slug %}" class="fw-semibold text-dark text-decoration-none">
-                                {{ p.required_course.title }}
-                            </a>
-                            {% if user.is_authenticated %}
-                                {% if p.required_course in unmet_prereqs %}
-                                    <span class="badge bg-danger text-white">Not Completed</span>
-                                {% else %}
-                                    <span class="badge bg-dark text-white">Requirement Met ✓</span>
-                                {% endif %}
-                            {% else %}
-                                <span class="badge bg-light text-dark border">Login to verify</span>
-                            {% endif %}
-                        </li>
-                    {% endfor %}
-                </ul>
-            </div>
+        {% if is_enrolled or has_purchased %}
+            {% include 'courses/_curriculum_card.html' %}
+            {% include 'courses/_course_highlights_card.html' %}
+            {% include 'courses/_course_overview_card.html' %}
+        {% else %}
+            {% include 'courses/_course_highlights_card.html' %}
+            {% include 'courses/_course_overview_card.html' %}
+            {% include 'courses/_curriculum_card.html' %}
         {% endif %}
 
-        <!-- Curriculum Hierarchy (Structured Modules, Progress & Short Video Window) -->
-        <div class="card p-4 mb-4">
-            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
-                <div>
-                    <h4 class="h5 fw-bold text-dark mb-0">Curriculum &amp; Course Structure</h4>
-                    <div class="text-muted small">
-                        {{ curriculum.total_modules }} Module{{ curriculum.total_modules|pluralize }} &bull;
-                        {{ curriculum.total_lessons }} Lecture{{ curriculum.total_lessons|pluralize }}
-                        {% if curriculum.total_quizzes %}
-                            &bull; {{ curriculum.total_quizzes }} Quiz{{ curriculum.total_quizzes|pluralize:"zes" }}
-                        {% endif %}
-                    </div>
-                </div>
-                {% if user == course.instructor or user.is_superuser or user.role == 'admin' %}
-                    <div class="d-flex gap-2 flex-wrap">
-                        <button type="button" class="btn btn-outline-dark btn-sm" data-bs-toggle="collapse" data-bs-target="#addModuleCollapse">
-                            + Add Module
-                        </button>
-                        <a href="{% url 'lessons:lesson_create' course.slug %}" class="btn btn-dark btn-sm">
-                            + Add Lecture
-                        </a>
-                    </div>
-                {% endif %}
-            </div>
-
-            {% if user == course.instructor or user.is_superuser or user.role == 'admin' %}
-                <div class="collapse mb-3" id="addModuleCollapse">
-                    <form method="post" action="{% url 'courses:module_create' course.slug %}" class="p-3 bg-light rounded-3 border">
-                        {% csrf_token %}
-                        <h6 class="fw-bold text-dark mb-2">Create New Curriculum Module</h6>
-                        <div class="row g-2">
-                            <div class="col-md-7">
-                                <input type="text" name="title" class="form-control form-control-sm" placeholder="Module title (e.g. Linear Regression)" required>
-                            </div>
-                            <div class="col-md-2">
-                                <input type="number" name="order" value="{{ next_module_order }}" min="1" class="form-control form-control-sm" placeholder="Order">
-                            </div>
-                            <div class="col-md-3">
-                                <button type="submit" class="btn btn-dark btn-sm w-100">Save Module</button>
-                            </div>
-                            <div class="col-12">
-                                <input type="text" name="description" class="form-control form-control-sm" placeholder="Optional module summary / objectives...">
-                            </div>
-                        </div>
-                    </form>
-                </div>
-            {% endif %}
-
-            {% if is_enrolled or has_purchased or can_manage_course %}
-                <!-- Overall Curriculum Progress Bar -->
-                <div class="curriculum-progress-panel mb-3">
-                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                        <div>
-                            <span class="small fw-bold text-dark">Course Curriculum Progress</span>
-                            <span class="text-muted small ms-2">
-                                ({{ curriculum.completed_modules }}/{{ curriculum.total_modules }} modules completed)
-                            </span>
-                        </div>
-                        <span id="overallCurriculumProgressText" class="badge bg-dark text-white">
-                            {{ curriculum.overall_progress_percent }}% ({{ curriculum.completed_items }}/{{ curriculum.total_items }})
-                        </span>
-                    </div>
-                    <div class="curriculum-progress-track">
-                        <div id="overallCurriculumProgressBar" class="curriculum-progress-fill" style="width: {{ curriculum.overall_progress_percent }}%;"></div>
-                    </div>
-                    {% if curriculum.first_playable_lesson %}
-                        <div class="mt-2 pt-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2">
-                            <span class="text-muted small">
-                                Quick Preview: <strong class="text-dark">{{ curriculum.first_playable_lesson.title }}</strong>
-                            </span>
-                            <button type="button"
-                                    class="btn btn-dark btn-sm"
-                                    data-play-lesson="true"
-                                    data-lesson-id="{{ curriculum.first_playable_lesson.id }}"
-                                    data-lesson-title="{{ curriculum.first_playable_lesson.title }}"
-                                    data-module-title="{{ course.title }}"
-                                    data-video-kind="{{ curriculum.first_playable_lesson.video_kind }}"
-                                    data-video-src="{{ curriculum.first_playable_lesson.video_src }}"
-                                    data-detail-url="{{ curriculum.first_playable_lesson.detail_url }}"
-                                    data-mark-url="{{ curriculum.first_playable_lesson.mark_completed_url }}"
-                                    data-heartbeat-url="{{ curriculum.first_playable_lesson.heartbeat_url }}"
-                                    data-is-completed="{{ curriculum.first_playable_lesson.is_completed|yesno:'true,false' }}"
-                                    data-last-position="{{ curriculum.first_playable_lesson.last_position_seconds }}">
-                                &#9654; Play Video in Short Window
-                            </button>
-                        </div>
-                    {% endif %}
-                </div>
-
-                <!-- Dynamic Next-Module Unlock Alert -->
-                <div id="curriculumUnlockAlert" class="alert alert-success small fw-semibold d-none mb-3" role="alert"></div>
-
-                <!-- Short Video Player Window -->
-                <div id="shortVideoWindow" class="short-video-window d-none">
-                    <div class="short-video-header">
-                        <div class="overflow-hidden me-2">
-                            <div id="shortVideoModule" class="short-video-subtitle">Module</div>
-                            <div id="shortVideoTitle" class="short-video-title">Lecture Video</div>
-                        </div>
-                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                            <button type="button" id="shortVideoFloatBtn" class="btn-short-ctrl" title="Switch between inline short player and floating mini window">Mini Float</button>
-                            <button type="button" id="shortVideoCloseBtn" class="btn-short-ctrl" title="Close short video player">&times;</button>
-                        </div>
-                    </div>
-                    <div id="shortVideoStage" class="short-video-stage"></div>
-                    <div class="short-video-footer">
-                        <button type="button" id="shortVideoMarkCompleteBtn" class="btn btn-dark btn-sm">
-                            Mark Complete &check;
-                        </button>
-                        <a id="shortVideoFullLink" href="#" class="btn btn-outline-dark btn-sm">
-                            Open Full Lesson &rarr;
-                        </a>
-                    </div>
-                </div>
-
-                <!-- Structured Modules & Lectures List -->
-                {% if curriculum.sections %}
-                    <div class="d-flex flex-column gap-3" id="curriculumModulesList">
-                        {% for sec in curriculum.sections %}
-                            <div class="module-card {% if sec.is_completed %}is-completed{% endif %} {% if sec.is_unlocked %}is-unlocked{% else %}is-locked{% endif %}"
-                                 {% if sec.id %}data-module-id="{{ sec.id }}"{% endif %}>
-                                <button class="module-card-header"
-                                        type="button"
-                                        data-bs-toggle="collapse"
-                                        data-bs-target="#collapse-{{ sec.key }}"
-                                        aria-expanded="{{ sec.expand_by_default|yesno:'true,false' }}">
-                                    <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
-                                        <div class="d-flex align-items-center gap-2 overflow-hidden">
-                                            <span class="module-num-badge">
-                                                {% if sec.is_completed %}&check;{% elif not sec.is_unlocked %}&#128274;{% else %}M{{ sec.number }}{% endif %}
-                                            </span>
-                                            <div class="overflow-hidden">
-                                                <div class="d-flex align-items-center gap-2 flex-wrap">
-                                                    <span class="fw-bold text-dark">{{ sec.title }}</span>
-                                                    {% if sec.is_completed %}
-                                                        <span {% if sec.id %}id="module-status-badge-{{ sec.id }}"{% endif %} class="badge bg-success text-white">&check; Completed</span>
-                                                    {% elif sec.is_unlocked %}
-                                                        <span {% if sec.id %}id="module-status-badge-{{ sec.id }}"{% endif %} class="badge bg-dark text-white">Unlocked</span>
-                                                    {% else %}
-                                                        <span {% if sec.id %}id="module-status-badge-{{ sec.id }}"{% endif %} class="badge bg-secondary text-white">&#128274; Locked</span>
-                                                    {% endif %}
-                                                </div>
-                                                <div class="text-muted small">
-                                                    {{ sec.lessons_count }} Lecture{{ sec.lessons_count|pluralize }}
-                                                    {% if sec.quizzes_count %} &bull; {{ sec.quizzes_count }} Quiz{{ sec.quizzes_count|pluralize:"zes" }}{% endif %}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="d-flex align-items-center gap-3 flex-shrink-0">
-                                            <div style="min-width: 120px;">
-                                                <div class="d-flex justify-content-between align-items-center small mb-1">
-                                                    <span class="text-muted">Progress</span>
-                                                    <span {% if sec.id %}id="module-progress-text-{{ sec.id }}"{% endif %} class="fw-bold text-dark">
-                                                        {{ sec.completed_count }}/{{ sec.total_count }} ({{ sec.progress_percent }}%)
-                                                    </span>
-                                                </div>
-                                                <div class="module-mini-progress">
-                                                    <div {% if sec.id %}id="module-progress-bar-{{ sec.id }}"{% endif %} class="module-mini-progress-fill" style="width: {{ sec.progress_percent }}%;"></div>
-                                                </div>
-                                            </div>
-                                            <span class="module-chevron">&#9662;</span>
-                                        </div>
-                                    </div>
-                                </button>
-
-                                <div id="collapse-{{ sec.key }}" class="collapse {% if sec.expand_by_default %}show{% endif %}" data-bs-parent="#curriculumModulesList">
-                                    <div class="module-body">
-                                        {% if not sec.is_unlocked %}
-                                            <div class="p-3 bg-light border-bottom small text-secondary d-flex align-items-center gap-2">
-                                                <span>&#128274;</span>
-                                                <span>{{ sec.lock_reason|default:"Complete all lectures and quizzes in the previous module to unlock this module." }}</span>
-                                            </div>
-                                        {% elif sec.description %}
-                                            <div class="p-3 bg-light border-bottom small text-secondary">
-                                                <strong class="text-dark">Module Focus:</strong> {{ sec.description }}
-                                            </div>
-                                        {% endif %}
-
-                                        {% if sec.lessons %}
-                                            <div class="module-section-label">Lectures ({{ sec.lessons_count }})</div>
-                                            {% for les in sec.lessons %}
-                                                <div class="lecture-row {% if not les.is_unlocked %}is-locked-row{% endif %} d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
-                                                    <div class="flex-grow-1 overflow-hidden">
-                                                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-                                                            <span class="badge bg-light text-dark border">#{{ les.order }}</span>
-                                                            {% if les.can_open %}
-                                                                <a href="{{ les.detail_url }}" class="fw-semibold text-dark text-decoration-none">
-                                                                    {{ les.title }}
-                                                                </a>
-                                                            {% else %}
-                                                                <span class="fw-semibold text-secondary">{{ les.title }}</span>
-                                                            {% endif %}
-                                                            <span class="badge bg-light text-secondary border">{{ les.type_label }}</span>
-                                                            {% if les.duration_display %}
-                                                                <span class="text-muted small">{{ les.duration_display }}</span>
-                                                            {% endif %}
-                                                            {% if les.is_completed %}
-                                                                <span id="lesson-status-{{ les.id }}" class="badge bg-success text-white">&check; Completed</span>
-                                                            {% elif les.drip_locked %}
-                                                                <span id="lesson-status-{{ les.id }}" class="badge bg-warning text-dark">&#9203; Unlocks in {{ les.drip_unlock_days }}d</span>
-                                                            {% elif not les.is_unlocked %}
-                                                                <span id="lesson-status-{{ les.id }}" class="badge bg-secondary text-white">&#128274; Locked</span>
-                                                            {% else %}
-                                                                <span id="lesson-status-{{ les.id }}" class="badge bg-light text-dark border">Available</span>
-                                                            {% endif %}
-                                                        </div>
-                                                        {% if les.summary %}
-                                                            <div class="text-muted small text-truncate">{{ les.summary|truncatewords:18 }}</div>
-                                                        {% endif %}
-                                                        {% if les.watched_seconds > 0 %}
-                                                            <div class="text-muted small">Watched: {{ les.watched_seconds }}s</div>
-                                                        {% endif %}
-                                                    </div>
-
-                                                    <div class="d-flex align-items-center gap-1 flex-wrap flex-shrink-0">
-                                                        {% if les.is_unlocked %}
-                                                            {% if les.has_video and les.video_src %}
-                                                                <button type="button"
-                                                                        class="btn btn-dark btn-sm"
-                                                                        data-play-lesson="true"
-                                                                        data-lesson-id="{{ les.id }}"
-                                                                        data-lesson-title="{{ les.title }}"
-                                                                        data-module-title="{{ sec.title }}"
-                                                                        data-video-kind="{{ les.video_kind }}"
-                                                                        data-video-src="{{ les.video_src }}"
-                                                                        data-detail-url="{{ les.detail_url }}"
-                                                                        data-mark-url="{{ les.mark_completed_url }}"
-                                                                        data-heartbeat-url="{{ les.heartbeat_url }}"
-                                                                        data-is-completed="{{ les.is_completed|yesno:'true,false' }}"
-                                                                        data-last-position="{{ les.last_position_seconds }}">
-                                                                    &#9654; Play
-                                                                </button>
-                                                            {% endif %}
-                                                            {% if les.file_url %}
-                                                                <a href="{{ les.file_url }}" class="btn btn-outline-secondary btn-sm" download>Resource</a>
-                                                            {% endif %}
-                                                            {% if not les.is_completed and is_student %}
-                                                                <button type="button"
-                                                                        class="btn btn-outline-dark btn-sm btn-mark-lesson-complete"
-                                                                        data-lesson-id="{{ les.id }}"
-                                                                        data-mark-url="{{ les.mark_completed_url }}">
-                                                                    &check; Complete
-                                                                </button>
-                                                            {% endif %}
-                                                            <a href="{{ les.detail_url }}" class="btn btn-outline-secondary btn-sm">Open &rarr;</a>
-                                                        {% else %}
-                                                            <span class="text-muted small fw-semibold">&#128274; Module Locked</span>
-                                                        {% endif %}
-                                                    </div>
-                                                </div>
-                                            {% endfor %}
-                                        {% else %}
-                                            <div class="p-3 text-muted small text-center">No lectures in this module yet.</div>
-                                        {% endif %}
-
-                                        {% if sec.quizzes %}
-                                            <div class="module-section-label">Module Assessments ({{ sec.quizzes_count }})</div>
-                                            {% for quiz in sec.quizzes %}
-                                                <div class="quiz-row {% if not quiz.is_unlocked %}is-locked-row{% endif %} d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2">
-                                                    <div>
-                                                        <div class="d-flex align-items-center gap-2 flex-wrap">
-                                                            <span class="badge bg-dark text-white">Quiz</span>
-                                                            <span class="fw-semibold text-dark">{{ quiz.title }}</span>
-                                                            {% if quiz.is_passed %}
-                                                                <span class="badge bg-success text-white">&check; Passed{% if quiz.best_score is not None %} ({{ quiz.best_score }}%){% endif %}</span>
-                                                            {% elif quiz.best_score is not None %}
-                                                                <span class="badge bg-light text-dark border">Best: {{ quiz.best_score }}%</span>
-                                                            {% endif %}
-                                                        </div>
-                                                        <div class="text-muted small mt-1">
-                                                            {{ quiz.total_questions }} Question{{ quiz.total_questions|pluralize }} &bull;
-                                                            {{ quiz.time_limit_minutes }} min &bull;
-                                                            Pass: {{ quiz.pass_mark_percent }}%
-                                                        </div>
-                                                    </div>
-                                                    <div class="flex-shrink-0">
-                                                        {% if quiz.is_unlocked %}
-                                                            <a href="{{ quiz.detail_url }}" class="btn btn-outline-dark btn-sm">Take Quiz &rarr;</a>
-                                                        {% else %}
-                                                            <span class="text-muted small fw-semibold">&#128274; Locked</span>
-                                                        {% endif %}
-                                                    </div>
-                                                </div>
-                                            {% endfor %}
-                                        {% endif %}
-                                    </div>
-                                </div>
-                            </div>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <div class="p-4 bg-light rounded-3 border text-center text-muted small">
-                        No curriculum modules or lectures have been added to this course yet.
-                    </div>
-                {% endif %}
-
-            {% else %}
-                <!-- LOCKED: Shown before enrolling or in non-owner faculty preview -->
-                <div class="p-4 bg-light rounded-3 border text-center mb-4">
-                    <div class="display-6 mb-2">&#128274;</div>
-                    <h5 class="fw-bold text-dark mb-1">Course Modules Locked</h5>
-                    {% if is_instructor %}
-                        <p class="text-muted small mb-0">
-                            Curriculum content, lecture videos, and assessments belong to another instructor. Faculty accounts have read-only overview access here.
-                        </p>
-                    {% else %}
-                        <p class="text-muted small mb-3">
-                            Curriculum content, lecture videos, interactive notes, and assessments are protected. Purchase or enroll in this course to unlock all modules.
-                        </p>
-                        {% if course.is_free %}
-                            <a href="{% url 'enrollments:enroll' course.slug %}" class="btn btn-primary btn-sm px-4 py-2">
-                                Enroll Free to Unlock Content &rarr;
-                            </a>
-                        {% else %}
-                            <a href="{% url 'payments:checkout' course.slug %}" class="btn btn-primary btn-sm px-4 py-2">
-                                Purchase Course to Unlock &bull; ${{ course.effective_price }} &rarr;
-                            </a>
-                        {% endif %}
-                    {% endif %}
-                </div>
-
-                {% if curriculum.sections %}
-                    <div class="d-flex flex-column gap-2" id="curriculumAccordionLocked">
-                        {% for sec in curriculum.sections %}
-                            <div class="module-card is-locked">
-                                <button class="module-card-header"
-                                        type="button"
-                                        data-bs-toggle="collapse"
-                                        data-bs-target="#locked-collapse-{{ sec.key }}"
-                                        aria-expanded="{% if forloop.first %}true{% else %}false{% endif %}">
-                                    <div class="d-flex justify-content-between align-items-center gap-2">
-                                        <div class="d-flex align-items-center gap-2">
-                                            <span class="module-num-badge">M{{ sec.number }}</span>
-                                            <span class="fw-bold text-dark">{{ sec.title }}</span>
-                                        </div>
-                                        <div class="d-flex align-items-center gap-2">
-                                            <span class="badge bg-white text-dark border">&#128274; Locked ({{ sec.lessons_count }} Lecture{{ sec.lessons_count|pluralize }})</span>
-                                            <span class="module-chevron">&#9662;</span>
-                                        </div>
-                                    </div>
-                                </button>
-                                <div id="locked-collapse-{{ sec.key }}" class="collapse {% if forloop.first %}show{% endif %}" data-bs-parent="#curriculumAccordionLocked">
-                                    <div class="module-body">
-                                        {% for les in sec.lessons %}
-                                            <div class="lecture-row is-locked-row d-flex justify-content-between align-items-center">
-                                                <div class="d-flex align-items-center gap-2">
-                                                    <span class="text-muted small">{{ les.order }}.</span>
-                                                    <span class="text-dark small fw-medium">{{ les.title }}</span>
-                                                </div>
-                                                <span class="badge bg-light text-secondary border">{{ les.type_label }}</span>
-                                            </div>
-                                        {% endfor %}
-                                    </div>
-                                </div>
-                            </div>
-                        {% endfor %}
-                    </div>
-                {% endif %}
-            {% endif %}
-        </div>
-
         <!-- Student Reviews & Star Rating Breakdown -->
-        <div class="card p-4">
+        <div id="course-reviews-card" class="card p-4">
             <h4 class="h5 fw-bold text-dark mb-3 pb-2 border-bottom">Student Reviews & Academic Ratings</h4>
-            
+
             <div class="row g-4 align-items-center mb-4">
                 <div class="col-md-4 text-center border-end">
                     <div class="display-4 fw-bold text-dark">{{ avg_rating }}</div>
@@ -594,6 +175,18 @@
                         <a href="{% url 'lessons:lesson_create' course.slug %}" class="btn btn-primary btn-sm">
                             + Add New Lecture
                         </a>
+                        <a href="{% url 'quizzes:quiz_create' course.slug %}" class="btn btn-outline-dark btn-sm">
+                            + Add Quiz
+                        </a>
+                        <a href="{% url 'assignments:assignment_create' course.slug %}" class="btn btn-outline-dark btn-sm">
+                            + Add Assignment
+                        </a>
+                        <a href="{% url 'courses:course_students' course.slug %}" class="btn btn-outline-dark btn-sm">
+                            Enrolled Students ({{ course.enrollments.count }})
+                        </a>
+                        <a href="{% url 'assignments:instructor_assignments' %}" class="btn btn-outline-secondary btn-sm">
+                            Assignments &amp; Grading
+                        </a>
                         <a href="{% url 'courses:course_update' course.slug %}" class="btn btn-secondary btn-sm">
                             Edit Course Details
                         </a>
@@ -622,6 +215,18 @@
                     <div class="d-grid gap-2">
                         <a href="{% url 'lessons:lesson_create' course.slug %}" class="btn btn-primary">
                             + Add New Lecture
+                        </a>
+                        <a href="{% url 'quizzes:quiz_create' course.slug %}" class="btn btn-outline-dark">
+                            + Add Quiz
+                        </a>
+                        <a href="{% url 'assignments:assignment_create' course.slug %}" class="btn btn-outline-dark">
+                            + Add Assignment
+                        </a>
+                        <a href="{% url 'courses:course_students' course.slug %}" class="btn btn-outline-dark btn-sm">
+                            Enrolled Students ({{ course.enrollments.count }})
+                        </a>
+                        <a href="{% url 'assignments:instructor_assignments' %}" class="btn btn-outline-secondary btn-sm">
+                            Assignments &amp; Grading
                         </a>
                         <a href="{% url 'courses:course_update' course.slug %}" class="btn btn-secondary">
                             Edit Course Details
@@ -652,9 +257,19 @@
                                 </a>
                             {% endif %}
                         {% endwith %}
-                        <a href="{% url 'enrollments:unenroll' course.slug %}" class="btn btn-outline-secondary btn-sm">
-                            Withdraw / Unenroll
-                        </a>
+                        {% if pending_withdrawal %}
+                            <div class="alert alert-warning small py-2 px-3 mb-0 text-center">
+                                {% if pending_withdrawal.status == 'instructor_approved' %}
+                                    <strong>Instructor Accepted:</strong> Remitted to Admin &mdash; awaiting final refund of ${{ pending_withdrawal.refund_amount }}.
+                                {% else %}
+                                    <strong>Withdrawal Pending:</strong> Sent to lecturer &amp; admin for approval.
+                                {% endif %}
+                            </div>
+                        {% else %}
+                            <a href="{% url 'enrollments:unenroll' course.slug %}" class="btn btn-outline-secondary btn-sm">
+                                Request Withdrawal
+                            </a>
+                        {% endif %}
                     </div>
                 {% else %}
                     {% if not prereqs_satisfied %}
@@ -669,7 +284,7 @@
                                 Enroll Now (Free)
                             </a>
                         {% else %}
-                            <a href="{% url 'payments:checkout' course.slug %}" class="btn btn-primary py-2.5 fw-semibold {% if not prereqs_satisfied %}disabled{% endif %}">
+                            <a href="{% url 'payments:checkout' course.slug %}?fresh=1" class="btn btn-primary py-2.5 fw-semibold {% if not prereqs_satisfied %}disabled{% endif %}">
                                 Purchase &amp; Enroll Now &bull; ${{ course.effective_price }}
                             </a>
                         {% endif %}
@@ -710,10 +325,15 @@
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script src="{% static 'js/video-protection.js' %}?v=20261208"></script>
+<script src="{% static 'js/lms-player.js' %}?v=20261209f"></script>
 <script>
     window.COURSE_DETAIL_CONFIG = {
-        csrfToken: "{{ csrf_token }}"
+        csrfToken: "{{ csrf_token }}",
+        securityLogUrl: "{% url 'lessons:log_security_violation_api' %}",
+        watermarkText: "{{ course.instructor.get_full_name|default:course.instructor.username|escapejs }}",
+        shortVideoLessons: {{ short_video_lessons_json|safe }}
     };
 </script>
-<script src="{% static 'js/course_detail.js' %}?v=20261125"></script>
+<script src="{% static 'js/course_detail.js' %}?v=20261208"></script>
 {% endblock %}

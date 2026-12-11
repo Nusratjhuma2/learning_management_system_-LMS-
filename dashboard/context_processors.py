@@ -1,7 +1,8 @@
 from django.db.models import Count
-from accounts.permissions import is_student_user
+from accounts.permissions import is_admin_user, is_instructor_user, is_student_user
 from courses.models import Announcement, Category, Wishlist
 from discussions.models import Notification
+from enrollments.models import WithdrawalRequest
 from accounts.signals import get_client_ip
 from dashboard.themes import ROLE_THEMES, get_role_theme
 
@@ -21,4 +22,15 @@ def lms_stats_processor(request):
         context['global_announcements'] = Announcement.objects.filter(course__isnull=True)[:2]
         context['unread_notifications_count'] = Notification.objects.filter(recipient=user, is_read=False).count()
         context['wishlist_count'] = Wishlist.objects.filter(student=user).count() if is_student_user(user) else 0
+        if is_admin_user(user):
+            context['pending_withdrawals_count'] = WithdrawalRequest.objects.filter(
+                status__in=[WithdrawalRequest.Status.PENDING, WithdrawalRequest.Status.INSTRUCTOR_APPROVED]
+            ).count()
+        elif is_instructor_user(user):
+            context['pending_withdrawals_count'] = WithdrawalRequest.objects.filter(
+                course__instructor=user,
+                status=WithdrawalRequest.Status.PENDING,
+            ).count()
+        else:
+            context['pending_withdrawals_count'] = 0
     return context

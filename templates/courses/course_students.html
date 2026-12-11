@@ -1,0 +1,71 @@
+{% extends 'base.html' %}
+
+{% block title %}Enrolled Students | {{ course.title }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 pb-3 border-bottom">
+    <div>
+        <div class="text-muted small mb-1">
+            <a href="{% url 'courses:instructor_students' %}" class="text-muted text-decoration-none">Course-Wise Student Roster</a>
+            &rsaquo; {{ course.title }}
+        </div>
+        <h2 class="h3 mb-1 text-dark fw-bold">{{ course.title }} &mdash; Enrolled Students</h2>
+        <p class="text-muted small mb-0">
+            Instructor: {{ course.instructor.get_full_name|default:course.instructor.username }}
+            &bull; {{ course.formatted_price }}
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'courses:instructor_students' %}" class="btn btn-outline-dark btn-sm">
+            All Courses Roster
+        </a>
+        <a href="{% url 'courses:course_detail' course.slug %}" class="btn btn-dark btn-sm">
+            View Course &rarr;
+        </a>
+    </div>
+</div>
+
+<!-- KPI Strip -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card border-0 shadow-sm p-3 bg-white text-center rounded-3">
+            <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Enrolled Students</div>
+            <div class="fs-3 fw-bold text-dark mt-1">{{ section.total_enrolled }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-0 shadow-sm p-3 bg-white text-center rounded-3">
+            <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Completed</div>
+            <div class="fs-3 fw-bold text-dark mt-1">{{ section.completed_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-0 shadow-sm p-3 bg-white text-center rounded-3">
+            <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Avg Progress</div>
+            <div class="fs-3 fw-bold text-dark mt-1">{{ section.avg_progress }}%</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card border-0 shadow-sm p-3 bg-white text-center rounded-3">
+            <div class="text-muted small text-uppercase fw-semibold" style="font-size: 0.7rem;">Withdrawal Pending</div>
+            <div class="fs-3 fw-bold text-dark mt-1">{{ section.pending_withdrawal_count }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- Search -->
+<div class="card border-0 shadow-sm rounded-3 bg-white overflow-hidden">
+    <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+        <h5 class="fw-bold text-dark mb-0">Student List ({{ section.total_enrolled }})</h5>
+        <form method="get" class="d-flex gap-2">
+            <input type="text" name="q" value="{{ search_query }}" class="form-control form-control-sm"
+                placeholder="Search name, email, or ID..." style="min-width: 220px;">
+            <button type="submit" class="btn btn-dark btn-sm">Search</button>
+            {% if search_query %}
+                <a href="{% url 'courses:course_students' course.slug %}" class="btn btn-outline-secondary btn-sm">Reset</a>
+            {% endif %}
+        </form>
+    </div>
+    {% include 'courses/_student_roster_table.html' with students=section.students %}
+</div>
+{% endblock %}

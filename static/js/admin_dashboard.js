@@ -271,7 +271,16 @@ document.addEventListener('DOMContentLoaded', function () {
                         document.getElementById('stat-total-enrollments').innerText = data.total_enrollments;
                     }
                     if (data.total_volume !== undefined) {
-                        document.getElementById('stat-total-volume').innerText = '$' + Number(data.total_volume).toFixed(2);
+                        const volEl = document.getElementById('stat-total-volume');
+                        if (volEl) volEl.innerText = '$' + Number(data.total_volume).toFixed(2);
+                    }
+                    if (data.admin_net_revenue !== undefined) {
+                        const adminNetEl = document.getElementById('stat-admin-net-revenue');
+                        if (adminNetEl) adminNetEl.innerText = '$' + Number(data.admin_net_revenue).toFixed(2);
+                    }
+                    if (data.instructor_payout_total !== undefined) {
+                        const instEl = document.getElementById('stat-instructor-payout');
+                        if (instEl) instEl.innerText = '$' + Number(data.instructor_payout_total).toFixed(2);
                     }
                     if (data.total_certificates !== undefined) {
                         document.getElementById('stat-total-certificates').innerText = data.total_certificates;

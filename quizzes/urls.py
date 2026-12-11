@@ -4,6 +4,7 @@ from . import views
 app_name = 'quizzes'
 
 urlpatterns = [
+    path('my/', views.student_quizzes_list, name='student_quizzes'),
     path('<int:pk>/', views.quiz_detail, name='quiz_detail'),
     path('<int:pk>/submit/', views.quiz_submit, name='quiz_submit'),
     path('<int:pk>/log-tab-switch/', views.log_tab_switch, name='log_tab_switch'),

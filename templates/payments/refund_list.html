@@ -1,0 +1,174 @@
+{% extends 'base.html' %}
+
+{% block title %}Refund Management (SSLCommerz) | LMS{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 pb-3 border-bottom">
+    <div>
+        <h2 class="h3 mb-1 text-dark fw-bold">Course Refunds &amp; SSLCommerz Gateway</h2>
+        <p class="text-muted small mb-0">
+            Process full or partial refunds directly through SSLCommerz (or the original payment gateway) and check live refund statuses.
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% url 'enrollments:withdrawal_requests' %}" class="btn btn-outline-dark btn-sm">
+            Withdrawal Requests
+        </a>
+        <a href="{% url 'dashboard:index' %}" class="btn btn-dark btn-sm">
+            &larr; Dashboard
+        </a>
+    </div>
+</div>
+
+{% if not sslcommerz_configured %}
+    <div class="alert alert-warning small mb-4">
+        <strong>SSLCommerz Note:</strong> Set <code>SSLCOMMERZ_STORE_PASSWD</code> in your <code>.env</code> file to execute live SSLCommerz API refunds and status checks.
+    </div>
+{% endif %}
+
+<!-- Completed Orders Eligible for Refund -->
+<div class="card border-0 shadow-sm rounded-3 mb-4 bg-white">
+    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+        <h5 class="fw-bold text-dark mb-0">Settled Paid Orders (Refund Eligible)</h5>
+        <span class="badge bg-dark text-white">{{ refundable_orders|length }} Eligible</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase text-secondary">
+                <tr>
+                    <th class="ps-4">Order / Gateway</th>
+                    <th>Student</th>
+                    <th>Course</th>
+                    <th>Amount</th>
+                    <th class="pe-4">Process Refund</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in refundable_orders %}
+                    <tr>
+                        <td class="ps-4">
+                            <a href="{% url 'payments:order_invoice' row.order.order_id %}" class="font-monospace fw-bold text-dark text-decoration-none">
+                                {{ row.order.order_id }}
+                            </a>
+                            <div class="mt-1">
+                                {% if row.gateway == 'sslcommerz' %}
+                                    <span class="badge bg-dark text-white">SSLCommerz</span>
+                                {% else %}
+                                    <span class="badge bg-light text-dark border text-uppercase">{{ row.gateway }}</span>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td>
+                            <div class="fw-semibold text-dark">{{ row.order.user.get_full_name|default:row.order.user.username }}</div>
+                            <div class="text-muted">{{ row.order.user.email }}</div>
+                        </td>
+                        <td>
+                            <a href="{% url 'courses:course_detail' row.order.course.slug %}" class="text-dark fw-semibold text-decoration-none">
+                                {{ row.order.course.title }}
+                            </a>
+                        </td>
+                        <td class="fw-bold text-dark">${{ row.order.final_amount }}</td>
+                        <td class="pe-4">
+                            <form method="post"
+                                  action="{% url 'payments:refund_order' row.order.order_id %}"
+                                  class="d-flex flex-wrap align-items-center gap-2"
+                                  data-processing-popup="true"
+                                  data-processing-title="Processing Gateway Refund"
+                                  data-processing-text="Communicating with payment gateway and updating course enrollment...">
+                                {% csrf_token %}
+                                <input type="hidden" name="next" value="{% url 'payments:refund_list' %}">
+                                <input type="text" name="refund_reason" class="form-control form-control-sm" placeholder="Refund remarks..." style="max-width: 170px;">
+                                <input type="number" name="refund_amount" step="0.01" min="0.01" max="{{ row.order.final_amount }}"
+                                       class="form-control form-control-sm" value="{{ row.order.final_amount }}" style="max-width: 100px;"
+                                       title="Refund amount">
+                                <button type="submit" class="btn btn-outline-danger btn-sm">
+                                    {% if row.gateway == 'sslcommerz' %}SSLCommerz Refund{% else %}Refund{% endif %}
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="5" class="text-center py-4 text-muted">
+                            No completed paid orders awaiting or eligible for refund.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Refunded Orders & SSLCommerz Status Tracking -->
+<div class="card border-0 shadow-sm rounded-3 bg-white">
+    <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+        <h5 class="fw-bold text-dark mb-0">Refunded Orders &amp; Gateway References</h5>
+        <span class="badge bg-light text-dark border">{{ refunded_rows|length }} Refunded</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light text-uppercase text-secondary">
+                <tr>
+                    <th class="ps-4">Order</th>
+                    <th>Student</th>
+                    <th>Course</th>
+                    <th>Gateway / Ref ID</th>
+                    <th>Status</th>
+                    <th class="text-end pe-4">Verify</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in refunded_rows %}
+                    <tr>
+                        <td class="ps-4">
+                            <a href="{% url 'payments:order_invoice' row.order.order_id %}" class="font-monospace fw-bold text-dark text-decoration-none">
+                                {{ row.order.order_id }}
+                            </a>
+                            <div class="text-muted">${{ row.order.final_amount }}</div>
+                        </td>
+                        <td>{{ row.order.user.get_full_name|default:row.order.user.username }}</td>
+                        <td>{{ row.order.course.title }}</td>
+                        <td>
+                            {% if row.gateway == 'sslcommerz' %}
+                                <span class="badge bg-dark text-white">SSLCommerz</span>
+                            {% else %}
+                                <span class="badge bg-light text-dark border text-uppercase">{{ row.gateway }}</span>
+                            {% endif %}
+                            {% if row.refund_ref_id %}
+                                <div class="font-monospace text-muted mt-1">{{ row.refund_ref_id }}</div>
+                            {% elif row.refund_tx %}
+                                <div class="font-monospace text-muted mt-1">{{ row.refund_tx.transaction_reference }}</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="badge bg-secondary text-white">{{ row.refund_status }}</span>
+                        </td>
+                        <td class="text-end pe-4">
+                            {% if row.gateway == 'sslcommerz' and row.refund_ref_id %}
+                                <form method="post"
+                                      action="{% url 'payments:check_refund_status' row.order.order_id %}"
+                                      class="d-inline"
+                                      data-processing-popup="true"
+                                      data-processing-title="Checking SSLCommerz Refund Status"
+                                      data-processing-text="Querying SSLCommerz merchant API for live status...">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{% url 'payments:refund_list' %}">
+                                    <button type="submit" class="btn btn-outline-dark btn-sm">Check Status</button>
+                                </form>
+                            {% else %}
+                                <a href="{% url 'payments:order_invoice' row.order.order_id %}" class="btn btn-outline-secondary btn-sm">Invoice</a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="6" class="text-center py-4 text-muted">
+                            No refunds processed yet.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% block title %}Delete Module - {{ course.title }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+    <div class="col-md-7 col-lg-5">
+        <div class="card shadow-sm border">
+            <div class="card-header bg-white border-bottom py-3">
+                <h4 class="mb-0 text-dark fw-bold">Delete Course Module</h4>
+            </div>
+            <div class="card-body p-4">
+                <p class="text-secondary mb-2">Are you sure you want to delete module:</p>
+                <h5 class="fw-bold text-dark mb-2">M{{ module.order }}. {{ module.title }}</h5>
+                <p class="text-muted small mb-3">
+                    Course: {{ course.title }}
+                    {% if lessons_count or quizzes_count or assignments_count %}
+                        <br>Contains: {{ lessons_count }} lecture{{ lessons_count|pluralize }},
+                        {{ quizzes_count }} quiz{{ quizzes_count|pluralize:"zes" }},
+                        {{ assignments_count }} assignment{{ assignments_count|pluralize }}.
+                    {% endif %}
+                </p>
+
+                <form method="post">
+                    {% csrf_token %}
+                    {% if lessons_count %}
+                        <div class="form-check p-3 bg-light rounded-2 border mb-4">
+                            <input class="form-check-input ms-0 me-2" type="checkbox" name="delete_contents" value="1" id="id_delete_contents">
+                            <label class="form-check-label small text-dark" for="id_delete_contents">
+                                Also permanently delete the <strong>{{ lessons_count }}</strong> lecture{{ lessons_count|pluralize }} inside this module
+                                <span class="d-block text-muted">Leave unchecked to keep lectures as unassigned course lectures.</span>
+                            </label>
+                        </div>
+                    {% endif %}
+
+                    <div class="d-flex justify-content-end gap-2">
+                        <a href="{% url 'courses:course_detail' course.slug %}" class="btn btn-secondary">Cancel</a>
+                        <button type="submit" class="btn btn-danger">Confirm Module Deletion</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
