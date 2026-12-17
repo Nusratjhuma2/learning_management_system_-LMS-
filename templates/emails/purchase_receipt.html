@@ -1,0 +1,47 @@
+{% extends 'emails/base_email.html' %}
+
+{% block content %}
+<h2 style="margin: 0 0 12px 0; font-size: 20px; color: #0f172a;">Payment Receipt</h2>
+<p style="margin: 0 0 12px 0;">Hello {{ student.first_name|default:student.username }},</p>
+<p style="margin: 0 0 16px 0;">
+    Thank you for your purchase! Your enrollment in <strong>{{ course.title }}</strong> is now active.
+</p>
+<table role="presentation" cellpadding="6" cellspacing="0" width="100%" style="border: 1px solid #e2e8f0; border-radius: 6px; font-size: 14px; margin-bottom: 20px;">
+    <tr style="background-color: #f8fafc;">
+        <td style="color: #64748b;">Order ID</td>
+        <td style="font-weight: 600; text-align: right; color: #0f172a;">{{ order.order_id }}</td>
+    </tr>
+    <tr>
+        <td style="color: #64748b;">Course</td>
+        <td style="font-weight: 600; text-align: right; color: #0f172a;">{{ course.title }}</td>
+    </tr>
+    <tr style="background-color: #f8fafc;">
+        <td style="color: #64748b;">Original Amount</td>
+        <td style="text-align: right;">${{ order.original_amount }}</td>
+    </tr>
+    <tr>
+        <td style="color: #64748b;">Discount</td>
+        <td style="text-align: right;">-${{ order.discount_amount }}</td>
+    </tr>
+    <tr style="background-color: #f8fafc;">
+        <td style="color: #0f172a; font-weight: 700;">Final Amount Paid</td>
+        <td style="font-weight: 700; text-align: right; color: #0f172a;">${{ order.final_amount }}</td>
+    </tr>
+    <tr>
+        <td style="color: #64748b;">Payment Gateway</td>
+        <td style="text-align: right;">{{ gateway }}</td>
+    </tr>
+    <tr style="background-color: #f8fafc;">
+        <td style="color: #64748b;">Date</td>
+        <td style="text-align: right;">{{ order.created_at|date:"Y-m-d H:i" }} UTC</td>
+    </tr>
+</table>
+<p style="margin: 0 0 16px 0;">
+    <a href="{{ invoice_url }}" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; font-size: 14px;">
+        View Official Invoice
+    </a>
+</p>
+<p style="margin: 0; font-size: 13px; color: #64748b;">
+    Start learning: <a href="{{ course_url }}" style="color: #0f172a;">{{ course_url }}</a>
+</p>
+{% endblock %}

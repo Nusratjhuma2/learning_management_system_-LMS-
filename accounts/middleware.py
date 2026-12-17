@@ -14,11 +14,14 @@ class SingleSessionEnforcementMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        # Allow logout and login paths to proceed without interception
+        # Allow login, logout, and unauthenticated OTP verification paths to proceed
         try:
             login_url = reverse('accounts:login')
             logout_url = reverse('accounts:logout')
-            if request.path in [login_url, logout_url]:
+            otp_login_url = reverse('accounts:passwordless_otp_login')
+            if request.path in [login_url, logout_url, otp_login_url] or (
+                not request.user.is_authenticated and request.path.startswith('/accounts/otp/')
+            ):
                 return self.get_response(request)
         except Exception:
             pass

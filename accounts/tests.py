@@ -5,7 +5,7 @@ from django.test import Client, RequestFactory, TestCase
 
 from accounts.admin import AdministratorAdmin, UserAdmin
 from accounts.forms import SignUpForm
-from accounts.models import Administrator
+from accounts.models import Administrator, EmailOTP
 
 User = get_user_model()
 
@@ -111,7 +111,7 @@ class AdminSegregationAndPermissionsTests(TestCase):
         from quizzes.models import Choice, Question, Quiz, QuizAttempt, QuizAttemptAnswer
 
         expected_models = [
-            User, Administrator,
+            User, Administrator, EmailOTP,
             Assignment, AssignmentSubmission,
             Course, Category, Module, Announcement,
             DiscussionThread, CourseAnnouncement, Notification,
@@ -166,3 +166,22 @@ class AdminSegregationAndPermissionsTests(TestCase):
         client = Client()
         res = client.get(f'/accounts/instructors/{self.student.username}/')
         self.assertEqual(res.status_code, 404)
+
+    def test_signup_form_exposes_browser_password_manager_attributes(self):
+        """Signup form exposes autocomplete/passwordrules hints and strong password controls."""
+        form = SignUpForm()
+        self.assertEqual(form.fields['username'].widget.attrs.get('autocomplete'), 'username')
+        self.assertEqual(form.fields['email'].widget.attrs.get('autocomplete'), 'email')
+        self.assertEqual(form.fields['password1'].widget.attrs.get('autocomplete'), 'new-password')
+        self.assertEqual(form.fields['password2'].widget.attrs.get('autocomplete'), 'new-password')
+
+        client = Client()
+        res = client.get('/accounts/signup/')
+        self.assertEqual(res.status_code, 200)
+        self.assertContains(res, 'autocomplete="on"')
+        self.assertContains(res, 'autocomplete="username"')
+        self.assertContains(res, 'autocomplete="email"')
+        self.assertContains(res, 'autocomplete="new-password"')
+        self.assertContains(res, 'passwordrules=')
+        self.assertContains(res, 'id="btn-generate-password"')
+        self.assertContains(res, 'js/signup.js')

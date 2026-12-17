@@ -135,6 +135,60 @@
     </div>
     {% endif %}
 
+    <div class="card border-0 shadow-sm mb-4 bg-white profile-card">
+        <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+                <h5 class="mb-1 fw-bold text-dark">Account Security &amp; OTP Verification</h5>
+                <p class="text-muted small mb-0">Protect sign-ins, email changes, payments, and refund approvals with 6-digit Gmail OTP.</p>
+            </div>
+            {% if step_up_active %}
+                <span class="badge bg-success text-white">Step-Up OTP Verified (10 min window)</span>
+            {% endif %}
+        </div>
+        <div class="card-body p-4">
+            <div class="row g-3 align-items-center">
+                <div class="col-md-6">
+                    <div class="p-3 bg-light rounded-3 border d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-semibold text-dark small">Email Address Status</div>
+                            <div class="text-muted small">{{ user.email|default:"No email set" }}</div>
+                        </div>
+                        {% if user.is_email_verified %}
+                            <span class="badge bg-success text-white">&check; Verified</span>
+                        {% else %}
+                            <form method="post" action="{% url 'accounts:verify_email_now' %}">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-warning btn-sm fw-semibold">Verify Email Now</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="p-3 bg-light rounded-3 border d-flex justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-semibold text-dark small">Two-Factor &amp; Financial Step-Up OTP</div>
+                            <div class="text-muted small">
+                                {% if user.two_factor_enabled %}
+                                    Active &mdash; OTP required on login &amp; payments/refunds
+                                {% else %}
+                                    Optional &mdash; Enable for 2FA login &amp; payment/refund OTP
+                                {% endif %}
+                            </div>
+                        </div>
+                        <form method="post" action="{% url 'accounts:toggle_two_factor' %}">
+                            {% csrf_token %}
+                            {% if user.two_factor_enabled %}
+                                <button type="submit" class="btn btn-outline-danger btn-sm">Disable 2FA</button>
+                            {% else %}
+                                <button type="submit" class="btn btn-dark btn-sm">Enable 2FA</button>
+                            {% endif %}
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="card border-0 shadow-sm bg-white profile-card">
         <div class="card-header bg-white border-bottom py-3 px-4">
             <h5 class="mb-1 fw-bold text-dark">Profile Information</h5>
@@ -281,5 +335,28 @@
             </form>
         </div>
     </div>
+
+    {% if user.is_student or user.is_instructor %}
+    <div class="card border-danger-subtle shadow-sm mt-4 bg-white profile-card">
+        <div class="card-header bg-danger-subtle border-bottom border-danger-subtle py-3 px-4">
+            <h5 class="mb-1 fw-bold text-danger">Danger Zone &mdash; Delete Account</h5>
+            <p class="text-danger-emphasis small mb-0">
+                Permanently remove your {{ user.get_role_display|lower }} account and all associated LMS data.
+            </p>
+        </div>
+        <div class="card-body p-4 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+            <div class="small text-secondary">
+                {% if user.is_instructor %}
+                    Deleting your lecturer account will permanently remove all courses, modules, lessons, and assessments you authored.
+                {% else %}
+                    Deleting your student account will permanently remove all course enrollments, progress, submissions, and certificates.
+                {% endif %}
+            </div>
+            <a href="{% url 'accounts:delete_account' %}" class="btn btn-outline-danger btn-sm fw-semibold text-nowrap px-3">
+                Delete My Account
+            </a>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endblock %}

@@ -1,0 +1,14 @@
+Hello {{ student.first_name|default:student.username }},
+
+Thank you for your payment! Your enrollment in "{{ course.title }}" is now active.
+
+Order ID: {{ order.order_id }}
+Course: {{ course.title }}
+Original Amount: ${{ order.original_amount }}
+Discount: -${{ order.discount_amount }}
+Final Amount Paid: ${{ order.final_amount }}
+Payment Gateway: {{ gateway }}
+Date: {{ order.created_at|date:"Y-m-d H:i" }} UTC
+
+Official Invoice: {{ invoice_url }}
+Go to Course: {{ course_url }}

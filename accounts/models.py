@@ -1,6 +1,11 @@
+import hashlib
+import hmac
+import secrets
 from decimal import Decimal
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 
 class User(AbstractUser):
@@ -43,6 +48,8 @@ class User(AbstractUser):
     xp_points = models.PositiveIntegerField(default=0)
     streak_days = models.PositiveIntegerField(default=0)
     wallet_balance = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    is_email_verified = models.BooleanField(default=True)
+    two_factor_enabled = models.BooleanField(default=False)
 
     @property
     def full_address(self):
@@ -140,6 +147,11 @@ class SecurityAuditLog(models.Model):
         SCREEN_CAPTURE_ATTEMPT = 'SCREEN_CAPTURE_ATTEMPT', 'Screen Capture Attempt'
         DEVTOOLS_OPENED = 'DEVTOOLS_OPENED', 'DevTools Opened'
         UNAUTHORIZED_STREAM = 'UNAUTHORIZED_STREAM', 'Unauthorized Stream'
+        OTP_SENT = 'OTP_SENT', 'OTP Code Sent'
+        OTP_VERIFIED = 'OTP_VERIFIED', 'OTP Verified'
+        OTP_FAILED = 'OTP_FAILED', 'OTP Verification Failed'
+        TWO_FACTOR_UPDATED = 'TWO_FACTOR_UPDATED', 'Two-Factor Setting Updated'
+        ACCOUNT_DELETED = 'ACCOUNT_DELETED', 'Account Deleted'
 
     user = models.ForeignKey(
         User,
@@ -163,3 +175,73 @@ class SecurityAuditLog(models.Model):
     def __str__(self):
         user_repr = self.user.username if self.user else "Anonymous"
         return f"[{self.event_type}] {user_repr} @ {self.created_at.strftime('%Y-%m-%d %H:%M:%S')}"
+
+
+class EmailOTP(models.Model):
+    """Stores time-limited, HMAC-hashed 6-digit email OTPs for auth and sensitive actions."""
+
+    class Purpose(models.TextChoices):
+        SIGNUP_VERIFY = 'signup_verify', 'Account Signup Verification'
+        LOGIN_2FA = 'login_2fa', 'Login Two-Factor Verification'
+        PASSWORDLESS_LOGIN = 'passwordless_login', 'Passwordless Email Login'
+        PASSWORD_RESET = 'password_reset', 'Password Reset Verification'
+        EMAIL_CHANGE = 'email_change', 'Email Change Verification'
+        ACTION_CONFIRM = 'action_confirm', 'Sensitive Action Confirmation'
+        ACCOUNT_DELETE = 'account_delete', 'Account Deletion Confirmation'
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='email_otps',
+        null=True,
+        blank=True,
+    )
+    email = models.EmailField(db_index=True)
+    purpose = models.CharField(
+        max_length=32,
+        choices=Purpose.choices,
+        db_index=True,
+    )
+    code_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    max_attempts = models.PositiveSmallIntegerField(default=5)
+    is_used = models.BooleanField(default=False)
+    expires_at = models.DateTimeField()
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'Email OTP'
+        verbose_name_plural = 'Email OTPs'
+
+    @staticmethod
+    def _hash_code(raw_code, salt):
+        key = str(settings.SECRET_KEY).encode('utf-8')
+        msg = f"{salt}:{raw_code}".encode('utf-8')
+        digest = hmac.new(key, msg, hashlib.sha256).hexdigest()
+        return f"{salt}:{digest}"
+
+    def set_code(self, raw_code):
+        """Hash and store a plaintext 6-digit OTP code using a random salt."""
+        salt = secrets.token_hex(16)
+        self.code_hash = self._hash_code(str(raw_code).strip(), salt)
+
+    def check_code(self, raw_code):
+        """Constant-time verification of a user-entered OTP code against code_hash."""
+        if not self.code_hash or ':' not in self.code_hash:
+            return False
+        salt, _ = self.code_hash.split(':', 1)
+        expected = self._hash_code(str(raw_code).strip(), salt)
+        return hmac.compare_digest(self.code_hash, expected)
+
+    @property
+    def is_expired(self):
+        return timezone.now() >= self.expires_at
+
+    @property
+    def is_locked(self):
+        return self.attempts >= self.max_attempts
+
+    def __str__(self):
+        return f"{self.email} [{self.purpose}] ({'used' if self.is_used else 'active'})"

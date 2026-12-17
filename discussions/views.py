@@ -9,6 +9,7 @@ from accounts.permissions import deny_json, is_course_manager, is_student_user
 from courses.models import Course
 from enrollments.models import Enrollment
 from lessons.models import Lesson
+from lms_project.email_service import send_announcement_email, send_on_commit
 from .forms import ReplyForm, ThreadForm
 from .models import CourseAnnouncement, DiscussionReply, DiscussionThread, Notification
 
@@ -297,6 +298,8 @@ def create_announcement(request, course_slug):
                 for enr in enrollments if enr.student != request.user
             ]
             Notification.objects.bulk_create(notifications)
+            students = [enr.student for enr in enrollments if enr.student != request.user]
+            send_on_commit(send_announcement_email, announcement, students)
 
             messages.success(request, f"Announcement broadcasted to {len(notifications)} enrolled students.")
             return redirect('courses:course_detail', slug=course.slug)

@@ -7,6 +7,7 @@ urlpatterns = [
     path('checkout/<slug:course_slug>/', views.checkout, name='checkout'),
     path('session/<str:order_id>/', views.payment_session, name='payment_session'),
     path('process/<str:order_id>/', views.process_mock_payment, name='process_payment'),
+    path('portal/<str:order_id>/<str:gateway>/', views.gateway_portal, name='gateway_portal'),
     path('sslcommerz/success/', views.sslcommerz_success, name='sslcommerz_success'),
     path('sslcommerz/fail/', views.sslcommerz_fail, name='sslcommerz_fail'),
     path('sslcommerz/cancel/', views.sslcommerz_cancel, name='sslcommerz_cancel'),

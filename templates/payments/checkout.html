@@ -3,6 +3,64 @@
 
 {% block title %}Checkout: {{ course.title }} | LMS{% endblock %}
 
+{% block extra_css %}
+<style>
+    .hold-gateway-card {
+        position: relative;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        touch-action: manipulation;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+    }
+    .hold-gateway-card:focus-visible {
+        outline: 2px solid #0d6efd;
+        outline-offset: 2px;
+    }
+    .hold-gateway-card.is-holding {
+        border-color: #0d6efd !important;
+        box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.18);
+        transform: scale(0.995);
+    }
+    .hold-progress-fill {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        width: 0%;
+        background: rgba(13, 110, 253, 0.12);
+        pointer-events: none;
+        z-index: 0;
+    }
+    .hold-gateway-card > *:not(.hold-progress-fill) {
+        position: relative;
+        z-index: 1;
+    }
+    #gatewayHoldWindow {
+        position: fixed;
+        inset: 0;
+        z-index: 1080;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(15, 23, 42, 0.45);
+        backdrop-filter: blur(2px);
+        pointer-events: none;
+        padding: 1rem;
+    }
+    .gateway-hold-dialog {
+        width: 100%;
+        max-width: 390px;
+        background: #ffffff;
+        border-radius: 1rem;
+        box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        padding: 1.5rem;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <nav aria-label="breadcrumb" class="mb-4">
     <ol class="breadcrumb small">
@@ -92,102 +150,107 @@
     <div class="col-lg-5">
         <div class="card border-0 shadow-sm rounded-3 p-4 p-md-5">
             <h5 class="fw-bold text-dark mb-1">Select Payment Gateway</h5>
-            <p class="text-muted small mb-3">Choose your preferred transaction provider for immediate enrollment authorization.</p>
+            <p class="text-muted small mb-3">Tap and hold your preferred transaction provider for 2 seconds to open its payment portal.</p>
 
-            <div class="alert alert-light border d-flex justify-content-between align-items-center py-2 px-3 mb-4 small">
+            <div class="alert alert-light border d-flex justify-content-between align-items-center py-2 px-3 mb-3 small">
                 <span class="text-secondary">
                     <strong class="text-dark">Payment Session Window:</strong> {{ session_timeout_minutes|default:10 }} minutes
                 </span>
                 <span class="badge bg-dark text-white font-monospace fs-6" id="paymentSessionCountdown">10:00</span>
             </div>
 
-            <form method="post" action="{% url 'payments:process_payment' order.order_id %}">
+            <div id="holdGatewayInstruction" class="alert alert-primary border-0 py-2 px-3 mb-3 small fw-semibold" role="status" aria-live="polite">
+                Tap and hold any payment option for 2 seconds to open the payment portal.
+            </div>
+
+            <form id="checkoutPaymentForm" method="post" action="{% url 'payments:process_payment' order.order_id %}">
                 {% csrf_token %}
 
                 <div class="d-flex flex-column gap-3 mb-4">
-                    <!-- SSLCommerz Gateway -->
-                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_ssl">
-                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_ssl" value="sslcommerz" {% if sslcommerz_configured %}checked{% endif %}>
-                        <div class="flex-grow-1">
-                            <div class="fw-bold text-dark small">SSLCommerz Gateway</div>
-                            <div class="text-muted small">Cards, bKash, Nagad, Rocket &amp; Net Banking ({{ sslcommerz_currency }})</div>
-                        </div>
-                        {% if sslcommerz_configured %}
-                            <span class="badge bg-dark text-white">
-                                {% if sslcommerz_is_sandbox %}Sandbox{% else %}Live{% endif %} &bull; {{ sslcommerz_currency }}
-                            </span>
-                        {% else %}
-                            <span class="badge bg-warning text-dark">Needs Password</span>
-                        {% endif %}
-                    </label>
-
                     <!-- shurjoPay Gateway -->
-                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_shurjopay">
-                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_shurjopay" value="shurjopay">
+                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer hold-gateway-card" for="gw_shurjopay" data-hold-gateway="true" data-gateway-value="shurjopay" data-gateway-label="shurjoPay Gateway" tabindex="0">
+                        <div class="hold-progress-fill" aria-hidden="true"></div>
+                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_shurjopay" value="shurjopay" {% if shurjopay_configured %}checked{% endif %}>
                         <div class="flex-grow-1">
                             <div class="fw-bold text-dark small">shurjoPay Gateway</div>
                             <div class="text-muted small">Cards, bKash, Nagad, Rocket &amp; Internet Banking ({{ shurjopay_currency }})</div>
                         </div>
-                        {% if shurjopay_configured %}
-                            <span class="badge bg-success text-white">
-                                {% if shurjopay_is_sandbox %}Sandbox{% else %}Live{% endif %} &bull; {{ shurjopay_currency }}
-                            </span>
-                        {% else %}
-                            <span class="badge bg-warning text-dark">Needs Setup</span>
-                        {% endif %}
+                        <div class="d-flex flex-column align-items-end gap-1">
+                            {% if shurjopay_configured %}
+                                <span class="badge bg-success text-white">
+                                    {% if shurjopay_is_sandbox %}Sandbox{% else %}Live{% endif %} &bull; {{ shurjopay_currency }}
+                                </span>
+                            {% else %}
+                                <span class="badge bg-warning text-dark">Needs Setup</span>
+                            {% endif %}
+                            <span class="text-primary fw-semibold" style="font-size: 0.72rem;">Hold 2s</span>
+                        </div>
                     </label>
 
                     <!-- Mock Instant Gateway -->
-                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_mock">
-                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_mock" value="mock" {% if not sslcommerz_configured %}checked{% endif %}>
+                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer hold-gateway-card" for="gw_mock" data-hold-gateway="true" data-gateway-value="mock" data-gateway-label="Direct Instant Sandbox (Simulated)" tabindex="0">
+                        <div class="hold-progress-fill" aria-hidden="true"></div>
+                        <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_mock" value="mock" {% if not shurjopay_configured %}checked{% endif %}>
                         <div class="flex-grow-1">
                             <div class="fw-bold text-dark small">Direct Instant Sandbox (Simulated)</div>
-                            <div class="text-muted small">One-click simulated academic enrollment</div>
+                            <div class="text-muted small">Open Send Money portal &amp; confirm Number + Transaction ID</div>
                         </div>
-                        <span class="badge bg-white text-dark border">Test Mode</span>
+                        <div class="d-flex flex-column align-items-end gap-1">
+                            <span class="badge bg-white text-dark border">Test Mode</span>
+                            <span class="text-primary fw-semibold" style="font-size: 0.72rem;">Hold 2s</span>
+                        </div>
                     </label>
 
                     <!-- Stripe Gateway -->
-                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_stripe">
+                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer hold-gateway-card" for="gw_stripe" data-hold-gateway="true" data-gateway-value="stripe" data-gateway-label="Stripe Credit / Debit Card" tabindex="0">
+                        <div class="hold-progress-fill" aria-hidden="true"></div>
                         <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_stripe" value="stripe">
                         <div class="flex-grow-1">
                             <div class="fw-bold text-dark small">Stripe Credit / Debit Card</div>
-                            <div class="text-muted small">Visa, Mastercard, Amex, Apple Pay</div>
+                            <div class="text-muted small">Open portal for Send Money number &amp; Transaction ID</div>
                         </div>
+                        <span class="text-primary fw-semibold" style="font-size: 0.72rem;">Hold 2s</span>
                     </label>
 
                     <!-- bKash Gateway -->
-                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer" for="gw_bkash">
+                    <label class="p-3 bg-light rounded-3 border d-flex align-items-center gap-3 cursor-pointer hold-gateway-card" for="gw_bkash" data-hold-gateway="true" data-gateway-value="bkash" data-gateway-label="bKash Mobile Wallet" tabindex="0">
+                        <div class="hold-progress-fill" aria-hidden="true"></div>
                         <input class="form-check-input mt-0" type="radio" name="gateway" id="gw_bkash" value="bkash">
                         <div class="flex-grow-1">
                             <div class="fw-bold text-dark small">bKash Mobile Wallet</div>
-                            <div class="text-muted small">Instant payment via bKash gateway</div>
+                            <div class="text-muted small">Open portal for Send Money number, Number &amp; TrxID</div>
                         </div>
+                        <span class="text-primary fw-semibold" style="font-size: 0.72rem;">Hold 2s</span>
                     </label>
                 </div>
 
-                {% if not sslcommerz_configured %}
-                    <div class="alert alert-warning small py-2 px-3 mb-3">
-                        <strong>SSLCommerz Setup Needed:</strong> Add your Sandbox Store Password to
-                        <code>SSLCOMMERZ_STORE_PASSWD</code> in <code>.env</code> to redirect to the live SSLCommerz Sandbox checkout.
-                    </div>
-                {% endif %}
-
-                <div class="p-3 bg-white rounded-3 border text-muted small mb-4">
+                <div class="p-3 bg-white rounded-3 border text-muted small">
                     <div>&bull; Instant 256-bit encrypted checkout authorization.</div>
+                    <div>&bull; Total Due: <span class="text-dark fw-semibold">${{ final_amount }}</span></div>
                     <div>&bull; Order Reference: <span class="text-dark font-monospace fw-semibold">{{ order.order_id }}</span></div>
                 </div>
-
-                <button type="submit" class="btn btn-dark w-100 py-2 fw-semibold">
-                    Authorize Payment &bull; ${{ final_amount }}
-                </button>
             </form>
         </div>
+    </div>
+</div>
+
+<div id="gatewayHoldWindow" class="d-none" role="dialog" aria-live="assertive" aria-label="Opening payment portal">
+    <div class="gateway-hold-dialog">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+            <span class="badge bg-primary-subtle text-primary fw-semibold">Tap &amp; Hold Authorization</span>
+            <div id="gatewayHoldSpinner" class="spinner-border spinner-border-sm text-primary d-none" role="status" aria-hidden="true"></div>
+        </div>
+        <h6 id="gatewayHoldTitle" class="fw-bold text-dark mb-1">Hold to open portal</h6>
+        <p id="gatewayHoldStatus" class="text-muted small mb-3">Keep holding for 2.0s to open portal...</p>
+        <div class="progress mb-2" style="height: 8px;">
+            <div id="gatewayHoldBar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+        </div>
+        <div id="gatewayHoldHint" class="text-muted small text-center">Release early to cancel</div>
     </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/payment_guard.js' %}?v=20261212"></script>
+<script src="{% static 'js/payment_guard.js' %}?v=20261218b"></script>
 {% endblock %}
 

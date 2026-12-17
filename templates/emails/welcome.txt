@@ -1,0 +1,7 @@
+Hello {{ user.first_name|default:user.username }},
+
+Welcome to {{ site_name }}! Your {{ role_display|default:"Student" }} account is ready.
+
+Browse courses: {{ courses_url }}
+Your dashboard: {{ dashboard_url }}
+Sign in: {{ login_url }}

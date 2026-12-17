@@ -1,0 +1,17 @@
+{% extends 'emails/base_email.html' %}
+
+{% block content %}
+<h2 style="margin: 0 0 12px 0; font-size: 20px; color: #0f172a;">Enrollment Confirmed</h2>
+<p style="margin: 0 0 12px 0;">Hello {{ student.first_name|default:student.username }},</p>
+<p style="margin: 0 0 16px 0;">
+    You are now enrolled in <strong>{{ course.title }}</strong>. All lessons and course materials are ready for you.
+</p>
+<p style="margin: 0 0 20px 0;">
+    <a href="{{ course_url }}" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; font-size: 14px;">
+        Start Learning
+    </a>
+</p>
+<p style="margin: 0; font-size: 13px; color: #64748b;">
+    View all your enrolled courses: <a href="{{ my_courses_url }}" style="color: #0f172a;">{{ my_courses_url }}</a>
+</p>
+{% endblock %}

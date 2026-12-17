@@ -1,0 +1,5 @@
+Hello {{ recipient_name }},
+
+Your {{ role_display }} account on {{ site_name }} and its associated LMS records have been permanently deleted as requested.
+
+If you did not authorize this deletion, please contact support immediately{% if support_email %} at {{ support_email }}{% endif %}.

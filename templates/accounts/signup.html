@@ -13,7 +13,7 @@
                 <p class="text-muted small mb-0">Join as a student candidate or course instructor</p>
             </div>
             <div class="card-body p-4 p-md-5">
-                <form id="signup-form" method="post" novalidate>
+                <form id="signup-form" method="post" action="{% url 'accounts:signup' %}" autocomplete="on">
                     {% csrf_token %}
 
                     {% if form.non_field_errors %}
@@ -24,8 +24,33 @@
 
                     {% for field in form %}
                         <div class="mb-3">
-                            <label for="{{ field.id_for_label }}" class="form-label small fw-semibold text-dark">{{ field.label }}</label>
+                            {% if field.name == 'password1' %}
+                                <div class="d-flex justify-content-between align-items-center mb-1 gap-2 flex-wrap">
+                                    <label for="{{ field.id_for_label }}" class="form-label small fw-semibold text-dark mb-0">{{ field.label }}</label>
+                                    <div class="d-inline-flex gap-1">
+                                        <button type="button" id="btn-generate-password" class="btn btn-outline-dark btn-sm py-0 px-2" style="font-size: 0.75rem;">
+                                            Suggest Strong Password
+                                        </button>
+                                        <button type="button" id="btn-toggle-password" class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.75rem;">
+                                            Show
+                                        </button>
+                                    </div>
+                                </div>
+                            {% else %}
+                                <label for="{{ field.id_for_label }}" class="form-label small fw-semibold text-dark">{{ field.label }}</label>
+                            {% endif %}
                             {{ field }}
+                            {% if field.name == 'password1' %}
+                                <div id="password-strength-wrap" class="mt-2 d-none">
+                                    <div class="progress" style="height: 5px;">
+                                        <div id="password-strength-bar" class="progress-bar bg-danger" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
+                                    </div>
+                                    <div class="d-flex justify-content-between align-items-center mt-1 small">
+                                        <span class="text-muted">Strength: <strong id="password-strength-label" class="text-dark">Weak</strong></span>
+                                        <span id="password-generated-note" class="text-success fw-medium"></span>
+                                    </div>
+                                </div>
+                            {% endif %}
                             {% if field.help_text %}
                                 <div class="form-text small text-muted">{{ field.help_text }}</div>
                             {% endif %}
@@ -51,5 +76,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/signup.js' %}?v=20261125"></script>
+<script src="{% static 'js/signup.js' %}?v=20261218"></script>
 {% endblock %}

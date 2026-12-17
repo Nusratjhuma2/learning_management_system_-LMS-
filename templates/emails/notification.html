@@ -1,0 +1,17 @@
+{% extends 'emails/base_email.html' %}
+
+{% block content %}
+<h2 style="margin: 0 0 12px 0; font-size: 20px; color: #0f172a;">New LMS Notification</h2>
+<p style="margin: 0 0 12px 0;">Hello {{ recipient.first_name|default:recipient.username }},</p>
+<div style="background-color: #f8fafc; border-left: 4px solid #0f172a; padding: 12px 16px; margin: 0 0 20px 0; color: #0f172a;">
+    {{ title }}
+</div>
+<p style="margin: 0 0 20px 0;">
+    <a href="{{ action_url }}" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; font-size: 14px;">
+        View Details
+    </a>
+</p>
+<p style="margin: 0; font-size: 13px; color: #64748b;">
+    You can review all alerts in your <a href="{{ notifications_url }}" style="color: #0f172a;">Notifications Center</a>.
+</p>
+{% endblock %}

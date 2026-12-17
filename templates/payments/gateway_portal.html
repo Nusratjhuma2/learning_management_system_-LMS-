@@ -1,0 +1,165 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}{{ gateway_cfg.name }} Portal: {{ course.title }} | LMS{% endblock %}
+
+{% block extra_css %}
+<style>
+    .portal-send-card {
+        border-radius: 1rem;
+        border: 2px solid {{ gateway_cfg.accent_color }};
+        background: linear-gradient(135deg, rgba(15, 23, 42, 0.02), rgba(15, 23, 42, 0.05));
+    }
+    .portal-accent-badge {
+        background-color: {{ gateway_cfg.accent_color }};
+        color: #ffffff;
+    }
+    .portal-number-box {
+        background: #ffffff;
+        border: 1px dashed {{ gateway_cfg.accent_color }};
+        border-radius: 0.75rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb" class="mb-4">
+    <ol class="breadcrumb small">
+        <li class="breadcrumb-item"><a href="{% url 'courses:course_list' %}" class="text-secondary text-decoration-none">Courses</a></li>
+        <li class="breadcrumb-item"><a href="{% url 'courses:course_detail' course.slug %}" class="text-secondary text-decoration-none">{{ course.title }}</a></li>
+        <li class="breadcrumb-item"><a href="{% url 'payments:checkout' course.slug %}?sid={{ order.order_id }}" class="text-secondary text-decoration-none">Checkout</a></li>
+        <li class="breadcrumb-item active text-dark fw-semibold" aria-current="page">{{ gateway_cfg.badge }} Portal</li>
+    </ol>
+</nav>
+
+<div class="row g-4 justify-content-center"
+     data-payment-checkout="true"
+     data-is-portal="true"
+     data-order-id="{{ order.order_id }}"
+     data-course-slug="{{ course.slug }}"
+     data-remaining-seconds="{{ remaining_session_seconds|default:600 }}"
+     data-home-url="{{ home_url|default:'/courses/' }}"
+     data-checkout-url="{% url 'payments:gateway_portal' order.order_id gateway_cfg.code %}">
+    <div class="col-lg-10">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge portal-accent-badge px-3 py-2">{{ gateway_cfg.badge }}</span>
+                <h4 class="fw-bold text-dark mb-0">{{ gateway_cfg.name }}</h4>
+            </div>
+            <div class="d-flex align-items-center gap-3">
+                <div class="alert alert-light border d-flex align-items-center gap-2 py-1 px-3 mb-0 small">
+                    <span class="text-secondary">Session Time:</span>
+                    <span class="badge bg-dark text-white font-monospace fs-6" id="paymentSessionCountdown">10:00</span>
+                </div>
+                <a href="{% url 'payments:checkout' course.slug %}?sid={{ order.order_id }}" class="btn btn-outline-secondary btn-sm">
+                    &larr; Change Payment Method
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Send Money Number & Instructions -->
+    <div class="col-lg-5">
+        <div class="card shadow-sm p-4 h-100 portal-send-card">
+            <div class="text-uppercase text-muted small fw-semibold mb-1">{{ gateway_cfg.number_label }}</div>
+            <div class="small text-secondary mb-3">Account Type: <strong class="text-dark">{{ gateway_cfg.account_type }}</strong></div>
+
+            <div class="portal-number-box p-3 mb-3 d-flex align-items-center justify-content-between gap-2">
+                <div>
+                    <div class="text-muted" style="font-size: 0.72rem;">SEND MONEY TO THIS NUMBER</div>
+                    <div id="sendMoneyNumberDisplay" class="fs-4 fw-bold font-monospace text-dark">{{ gateway_cfg.send_money_number }}</div>
+                </div>
+                <button type="button"
+                        id="copySendMoneyBtn"
+                        class="btn btn-outline-dark btn-sm fw-semibold"
+                        data-copy-value="{{ gateway_cfg.send_money_number }}">
+                    Copy Number
+                </button>
+            </div>
+
+            <div class="p-3 bg-white rounded-3 border mb-3 small">
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-secondary">Course:</span>
+                    <span class="fw-semibold text-dark text-end">{{ course.title }}</span>
+                </div>
+                <div class="d-flex justify-content-between py-1 border-bottom">
+                    <span class="text-secondary">Payable Amount:</span>
+                    <span class="fw-bold text-dark fs-6">${{ order.final_amount }}</span>
+                </div>
+                <div class="d-flex justify-content-between pt-1">
+                    <span class="text-secondary">Order Reference:</span>
+                    <span class="font-monospace fw-semibold text-dark">{{ order.order_id }}</span>
+                </div>
+            </div>
+
+            <h6 class="fw-bold text-dark small text-uppercase mb-2">How to Complete Payment</h6>
+            <ol class="small text-secondary ps-3 mb-0">
+                {% for step in gateway_cfg.steps %}
+                    <li class="mb-2">{{ step }}</li>
+                {% endfor %}
+            </ol>
+        </div>
+    </div>
+
+    <!-- Sender Number & Transaction ID Verification Form -->
+    <div class="col-lg-5">
+        <div class="card border-0 shadow-sm rounded-3 p-4 p-md-5 h-100">
+            <h5 class="fw-bold text-dark mb-1">Confirm Payment Details</h5>
+            <p class="text-muted small mb-4">
+                After sending <strong>${{ order.final_amount }}</strong> to
+                <span class="font-monospace fw-semibold text-dark">{{ gateway_cfg.send_money_number }}</span>,
+                enter your sender number and Transaction ID below.
+            </p>
+
+            <form method="post" action="{% url 'payments:gateway_portal' order.order_id gateway_cfg.code %}" novalidate>
+                {% csrf_token %}
+
+                <div class="mb-3">
+                    <label for="id_sender_number" class="form-label fw-semibold small text-dark">
+                        {{ gateway_cfg.sender_label }} <span class="text-danger">*</span>
+                    </label>
+                    <input type="text"
+                           name="sender_number"
+                           id="id_sender_number"
+                           class="form-control font-monospace{% if errors.sender_number %} is-invalid{% endif %}"
+                           value="{{ sender_number }}"
+                           placeholder="{{ gateway_cfg.sender_placeholder }}"
+                           autocomplete="tel"
+                           required>
+                    {% if errors.sender_number %}
+                        <div class="invalid-feedback">{{ errors.sender_number }}</div>
+                    {% else %}
+                        <div class="form-text small">Enter the phone or account number you sent the money from.</div>
+                    {% endif %}
+                </div>
+
+                <div class="mb-4">
+                    <label for="id_transaction_id" class="form-label fw-semibold small text-dark">
+                        {{ gateway_cfg.trx_label }} <span class="text-danger">*</span>
+                    </label>
+                    <input type="text"
+                           name="transaction_id"
+                           id="id_transaction_id"
+                           class="form-control font-monospace{% if errors.transaction_id %} is-invalid{% endif %}"
+                           value="{{ transaction_id }}"
+                           placeholder="{{ gateway_cfg.trx_placeholder }}"
+                           required>
+                    {% if errors.transaction_id %}
+                        <div class="invalid-feedback">{{ errors.transaction_id }}</div>
+                    {% else %}
+                        <div class="form-text small">Each Transaction ID can only be verified once for enrollment.</div>
+                    {% endif %}
+                </div>
+
+                <button type="submit" class="btn btn-dark w-100 py-2 fw-semibold">
+                    Verify &amp; Complete Payment &bull; ${{ order.final_amount }}
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/payment_guard.js' %}?v=20261218b"></script>
+{% endblock %}

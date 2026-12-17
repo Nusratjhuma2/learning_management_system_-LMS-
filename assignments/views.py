@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.permissions import (
@@ -15,6 +16,7 @@ from courses.services.curriculum import (
     get_student_assignments_overview,
     is_assignment_accessible_by_module,
 )
+from discussions.models import Notification
 from enrollments.services.certificate_service import update_enrollment_progress
 from .forms import AssignmentForm, AssignmentSubmissionForm, GradingForm
 from .models import Assignment, AssignmentSubmission
@@ -219,6 +221,11 @@ def grade_submission(request, submission_id):
             sub.status = AssignmentSubmission.Status.GRADED
             sub.graded_at = timezone.now()
             sub.save()
+            Notification.objects.create(
+                recipient=submission.student,
+                title=f"Your assignment '{submission.assignment.title}' was graded{(': ' + str(sub.score)) if getattr(sub, 'score', None) is not None else ''}"[:200],
+                link=reverse('assignments:assignment_detail', args=[submission.assignment.pk]),
+            )
             update_enrollment_progress(submission.student, course)
             messages.success(request, f"Graded submission for {submission.student.username} successfully.")
             return redirect('assignments:submissions_list', pk=submission.assignment.pk)

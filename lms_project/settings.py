@@ -135,12 +135,6 @@ LOGIN_URL = 'accounts:login'
 LOGIN_REDIRECT_URL = 'dashboard:index'
 LOGOUT_REDIRECT_URL = 'accounts:login'
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
-
 
 def _get_env(key, default=''):
     if env is not None:
@@ -177,3 +171,41 @@ SHURJOPAY_TOKEN_URL = _get_env('SHURJOPAY_TOKEN_URL', f'{_SHURJOPAY_BASE}/get_to
 SHURJOPAY_SECRET_PAY_URL = _get_env('SHURJOPAY_SECRET_PAY_URL', f'{_SHURJOPAY_BASE}/secret-pay')
 SHURJOPAY_VERIFICATION_URL = _get_env('SHURJOPAY_VERIFICATION_URL', f'{_SHURJOPAY_BASE}/verification')
 PAYMENT_SESSION_TIMEOUT_SECONDS = int(_get_env('PAYMENT_SESSION_TIMEOUT_SECONDS', '600') or '600')
+
+# Manual / Direct Send-Money Gateway Numbers (for bKash, Stripe, Sandbox portals)
+PAYMENT_SEND_MONEY_NUMBER = _get_env('PAYMENT_SEND_MONEY_NUMBER', '')
+BKASH_SEND_MONEY_NUMBER = _get_env('BKASH_SEND_MONEY_NUMBER', '')
+STRIPE_SEND_MONEY_NUMBER = _get_env('STRIPE_SEND_MONEY_NUMBER', '')
+MOCK_SEND_MONEY_NUMBER = _get_env('MOCK_SEND_MONEY_NUMBER', '')
+
+# Email (Gmail SMTP)
+EMAIL_HOST = _get_env('EMAIL_HOST', 'smtp.gmail.com')
+EMAIL_PORT = int(_get_env('EMAIL_PORT', '587') or '587')
+EMAIL_USE_TLS = _get_env_bool('EMAIL_USE_TLS', True)
+EMAIL_USE_SSL = False
+EMAIL_HOST_USER = _get_env('EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = str(_get_env('EMAIL_HOST_PASSWORD', '') or '').replace(' ', '')
+EMAIL_TIMEOUT = 20
+EMAIL_BACKEND = (
+    'django.core.mail.backends.smtp.EmailBackend'
+    if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD
+    else 'django.core.mail.backends.console.EmailBackend'
+)
+DEFAULT_FROM_EMAIL = _get_env(
+    'DEFAULT_FROM_EMAIL',
+    f'LMS Portal <{EMAIL_HOST_USER}>' if EMAIL_HOST_USER else 'LMS Portal <noreply@lms.local>',
+)
+SERVER_EMAIL = EMAIL_HOST_USER or DEFAULT_FROM_EMAIL
+EMAIL_SUBJECT_PREFIX = '[LMS Portal] '
+EMAIL_NOTIFICATIONS_ENABLED = _get_env_bool('EMAIL_NOTIFICATIONS_ENABLED', True)
+EMAIL_ASYNC = _get_env_bool('EMAIL_ASYNC', True)
+SITE_URL = str(_get_env('SITE_URL', 'http://127.0.0.1:8000')).rstrip('/')
+ADMINS = [('LMS Admin', EMAIL_HOST_USER)] if EMAIL_HOST_USER else []
+PASSWORD_RESET_TIMEOUT = 60 * 60 * 24  # 24h
+
+# OTP Security Configuration
+OTP_EXPIRY_SECONDS = int(_get_env('OTP_EXPIRY_SECONDS', '600') or '600')  # 10 minutes
+OTP_RESEND_COOLDOWN_SECONDS = int(_get_env('OTP_RESEND_COOLDOWN_SECONDS', '60') or '60')
+OTP_MAX_ATTEMPTS = int(_get_env('OTP_MAX_ATTEMPTS', '5') or '5')
+OTP_STEP_UP_WINDOW_SECONDS = int(_get_env('OTP_STEP_UP_WINDOW_SECONDS', '600') or '600')  # 10 minutes
+OTP_FORCE_STEP_UP_FINANCIAL = _get_env_bool('OTP_FORCE_STEP_UP_FINANCIAL', False)

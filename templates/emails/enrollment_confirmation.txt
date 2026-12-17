@@ -1,0 +1,6 @@
+Hello {{ student.first_name|default:student.username }},
+
+You are now enrolled in "{{ course.title }}" on {{ site_name }}.
+
+Start learning: {{ course_url }}
+My Courses: {{ my_courses_url }}

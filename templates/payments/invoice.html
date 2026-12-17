@@ -68,6 +68,12 @@
                         <div>Payment Ref: <span class="font-monospace text-dark fw-semibold">{{ order.transaction_id|default:"N/A" }}</span></div>
                         {% if latest_tx %}
                             <div>Gateway: <strong class="text-dark">{{ latest_tx.get_gateway_display }}</strong></div>
+                            {% if latest_tx.payload.sender_number %}
+                                <div>Sender Number: <span class="font-monospace text-dark fw-semibold">{{ latest_tx.payload.sender_number }}</span></div>
+                            {% endif %}
+                            {% if latest_tx.payload.send_money_number %}
+                                <div>Send Money To: <span class="font-monospace text-dark">{{ latest_tx.payload.send_money_number }}</span></div>
+                            {% endif %}
                         {% endif %}
                         <div>Status:
                             {% if order.status == 'refunded' %}
@@ -192,6 +198,6 @@
 
 {% block extra_js %}
 <script src="{% static 'js/invoice.js' %}?v=20261125"></script>
-<script src="{% static 'js/payment_guard.js' %}?v=20261212"></script>
+<script src="{% static 'js/payment_guard.js' %}?v=20261218b"></script>
 {% endblock %}
 

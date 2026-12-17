@@ -1,5 +1,5 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import SetPasswordForm, UserCreationForm
 
 from .models import User
 
@@ -23,9 +23,41 @@ class SignUpForm(UserCreationForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        field_attrs = {
+            'username': {
+                'autocomplete': 'username',
+                'placeholder': 'Choose a username',
+            },
+            'email': {
+                'autocomplete': 'email',
+                'placeholder': 'you@example.com',
+            },
+            'first_name': {
+                'autocomplete': 'given-name',
+                'placeholder': 'First name',
+            },
+            'last_name': {
+                'autocomplete': 'family-name',
+                'placeholder': 'Last name',
+            },
+            'password1': {
+                'autocomplete': 'new-password',
+                'minlength': '8',
+                'passwordrules': 'minlength: 12; required: lower; required: upper; required: digit; required: special;',
+                'placeholder': 'Create a strong password',
+            },
+            'password2': {
+                'autocomplete': 'new-password',
+                'minlength': '8',
+                'placeholder': 'Confirm your password',
+            },
+        }
         for field_name, field in self.fields.items():
             if field_name != 'role':
                 field.widget.attrs.update({'class': 'form-control'})
+            if field_name in field_attrs:
+                field.widget.attrs.update(field_attrs[field_name])
+        self.fields['email'].required = True
 
     def clean_username(self):
         username = self.cleaned_data.get('username', '').strip()
@@ -95,3 +127,105 @@ class ProfileUpdateForm(forms.ModelForm):
             if qs.exists():
                 raise forms.ValidationError("An account with this email address already exists.")
         return email
+
+
+class OTPVerifyForm(forms.Form):
+    """6-digit numeric email OTP confirmation form."""
+
+    code = forms.CharField(
+        max_length=6,
+        min_length=6,
+        label='6-Digit Verification Code',
+        widget=forms.TextInput(
+            attrs={
+                'class': 'form-control form-control-lg text-center font-monospace fw-bold',
+                'inputmode': 'numeric',
+                'autocomplete': 'one-time-code',
+                'maxlength': '6',
+                'pattern': '[0-9]{6}',
+                'placeholder': '000000',
+                'style': 'letter-spacing: 0.45rem;',
+            }
+        ),
+    )
+
+    def clean_code(self):
+        raw = ''.join(self.cleaned_data.get('code', '').split())
+        if len(raw) != 6 or not raw.isdigit():
+            raise forms.ValidationError("Enter a valid 6-digit numeric OTP code.")
+        return raw
+
+
+class EmailOnlyForm(forms.Form):
+    """Simple email input form for passwordless OTP login and OTP password reset."""
+
+    email = forms.EmailField(
+        label='Email Address',
+        widget=forms.EmailInput(
+            attrs={
+                'class': 'form-control',
+                'autocomplete': 'email',
+                'placeholder': 'you@example.com',
+            }
+        ),
+    )
+
+
+class OTPSetPasswordForm(SetPasswordForm):
+    """SetPasswordForm with Bootstrap styling and password manager hints."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in ('new_password1', 'new_password2'):
+            if name in self.fields:
+                self.fields[name].widget.attrs.update({
+                    'class': 'form-control',
+                    'autocomplete': 'new-password',
+                    'minlength': '8',
+                    'passwordrules': 'minlength: 12; required: lower; required: upper; required: digit; required: special;',
+                })
+
+
+class AccountDeleteForm(forms.Form):
+    """Confirms permanent account deletion via current password and typing DELETE."""
+
+    password = forms.CharField(
+        label='Current Password',
+        required=True,
+        widget=forms.PasswordInput(
+            attrs={
+                'class': 'form-control',
+                'autocomplete': 'current-password',
+                'placeholder': 'Enter your current password',
+            }
+        ),
+    )
+    confirm_text = forms.CharField(
+        max_length=20,
+        label='Type DELETE to confirm',
+        widget=forms.TextInput(
+            attrs={
+                'class': 'form-control',
+                'autocomplete': 'off',
+                'placeholder': 'DELETE',
+            }
+        ),
+    )
+
+    def __init__(self, user, *args, **kwargs):
+        self.user = user
+        super().__init__(*args, **kwargs)
+        if not user.has_usable_password():
+            self.fields['password'].required = False
+
+    def clean_password(self):
+        pwd = self.cleaned_data.get('password', '')
+        if self.user.has_usable_password() and not self.user.check_password(pwd):
+            raise forms.ValidationError("Incorrect password. Please enter your current password.")
+        return pwd
+
+    def clean_confirm_text(self):
+        val = (self.cleaned_data.get('confirm_text') or '').strip()
+        if val.upper() != 'DELETE':
+            raise forms.ValidationError("Please type DELETE to confirm permanent account deletion.")
+        return val

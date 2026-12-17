@@ -1,0 +1,8 @@
+Hello {{ recipient.first_name|default:recipient.username }},
+
+You have a new notification on {{ site_name }}:
+
+{{ title }}
+
+View details: {{ action_url }}
+All notifications: {{ notifications_url }}

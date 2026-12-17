@@ -293,7 +293,6 @@ class SSLCommerzGatewayTests(TestCase):
         self.client.force_login(self.student)
         checkout_page = self.client.get(reverse('payments:checkout', args=[self.course.slug]))
         self.assertEqual(checkout_page.status_code, 200)
-        self.assertContains(checkout_page, 'Needs Password')
 
         res = self.client.post(
             reverse('payments:process_payment', args=[self.order.order_id]),
@@ -675,7 +674,11 @@ class ShurjoPayGatewayTests(TestCase):
         self.assertEqual(checkout_res.status_code, 200)
         self.assertContains(checkout_res, 'shurjoPay Gateway')
         self.assertContains(checkout_res, 'value="shurjopay"')
-        self.assertContains(checkout_res, 'SSLCommerz Gateway')
+        self.assertNotContains(checkout_res, 'SSLCommerz Gateway')
+        self.assertNotContains(checkout_res, 'Authorize Payment')
+        self.assertContains(checkout_res, 'data-hold-gateway="true"')
+        self.assertContains(checkout_res, 'id="gatewayHoldWindow"')
+        self.assertContains(checkout_res, '2 seconds')
 
         payload = build_shurjopay_payload(
             self.order,
@@ -930,6 +933,9 @@ class PaymentSessionExpiryAndBackNavigationTests(TestCase):
         )
         self.assertEqual(proc_res.status_code, 404)
 
+        portal_res = self.client.get(reverse('payments:gateway_portal', args=[order.order_id, 'bkash']))
+        self.assertEqual(portal_res.status_code, 404)
+
         # Starting fresh from a course link (?fresh=1) creates a brand-new 10-minute session
         fresh_res = self.client.get(f"{checkout_url}?fresh=1")
         self.assertEqual(fresh_res.status_code, 200)
@@ -944,9 +950,16 @@ class PaymentSessionExpiryAndBackNavigationTests(TestCase):
         self.client.get(checkout_url)
         order = Order.objects.get(user=self.student, course=self.course, status=Order.Status.PENDING)
 
-        pay_res = self.client.post(
+        portal_url = reverse('payments:gateway_portal', args=[order.order_id, 'mock'])
+        init_res = self.client.post(
             reverse('payments:process_payment', args=[order.order_id]),
             {'gateway': 'mock'},
+        )
+        self.assertRedirects(init_res, portal_url, fetch_redirect_response=False)
+
+        pay_res = self.client.post(
+            portal_url,
+            {'sender_number': '01711223344', 'transaction_id': 'TRX-GUARD-1001'},
             follow=True,
         )
         self.assertEqual(pay_res.status_code, 200)
@@ -972,6 +985,10 @@ class PaymentSessionExpiryAndBackNavigationTests(TestCase):
         self.assertEqual(back_process.status_code, 302)
         self.assertEqual(back_process.url, home_url)
 
+        back_portal = self.client.get(portal_url)
+        self.assertEqual(back_portal.status_code, 302)
+        self.assertEqual(back_portal.url, home_url)
+
         # Viewing invoice later from Order History does NOT lock Back navigation
         hist_invoice = self.client.get(
             reverse('payments:order_invoice', args=[order.order_id]),
@@ -979,3 +996,134 @@ class PaymentSessionExpiryAndBackNavigationTests(TestCase):
         )
         self.assertEqual(hist_invoice.status_code, 200)
         self.assertNotContains(hist_invoice, 'data-post-payment="true"')
+
+
+class ManualGatewayPortalTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.admin = User.objects.create_user(
+            username='manual_admin',
+            email='manual_admin@example.com',
+            password='Password123!',
+            role='admin',
+            is_staff=True,
+            phone_number='01899887766',
+        )
+        self.instructor = User.objects.create_user(
+            username='manual_inst',
+            email='manual_inst@example.com',
+            password='Password123!',
+            role='instructor',
+        )
+        self.student = User.objects.create_user(
+            username='manual_stud',
+            email='manual_stud@example.com',
+            password='Password123!',
+            role='student',
+            phone_number='01755443322',
+        )
+        self.category = Category.objects.create(name='Cloud', slug='cloud')
+        self.course = Course.objects.create(
+            title='Cloud Native Architecture',
+            slug='cloud-native-architecture',
+            instructor=self.instructor,
+            category=self.category,
+            price=Decimal('100.00'),
+            status=Course.Status.PUBLISHED,
+        )
+        self.second_course = Course.objects.create(
+            title='Kubernetes Operators',
+            slug='kubernetes-operators',
+            instructor=self.instructor,
+            category=self.category,
+            price=Decimal('60.00'),
+            status=Course.Status.PUBLISHED,
+        )
+
+    def test_other_gateways_redirect_to_portal_and_show_send_money_number(self):
+        self.client.force_login(self.student)
+        self.client.get(reverse('payments:checkout', args=[self.course.slug]))
+        order = Order.objects.get(user=self.student, course=self.course, status=Order.Status.PENDING)
+
+        for gw in ('bkash', 'stripe', 'mock'):
+            res = self.client.post(
+                reverse('payments:process_payment', args=[order.order_id]),
+                {'gateway': gw},
+            )
+            expected_portal = reverse('payments:gateway_portal', args=[order.order_id, gw])
+            self.assertRedirects(res, expected_portal, fetch_redirect_response=False)
+
+        # Fallback uses primary admin phone_number when gateway env override is empty
+        portal_res = self.client.get(reverse('payments:gateway_portal', args=[order.order_id, 'bkash']))
+        self.assertEqual(portal_res.status_code, 200)
+        self.assertContains(portal_res, '01899887766')
+        self.assertContains(portal_res, 'name="sender_number"')
+        self.assertContains(portal_res, 'name="transaction_id"')
+        self.assertContains(portal_res, 'id="paymentSessionCountdown"')
+        self.assertContains(portal_res, '$100.00')
+
+        # Gateway-specific setting overrides fallback Send Money number
+        with override_settings(BKASH_SEND_MONEY_NUMBER='01700-112233'):
+            override_res = self.client.get(reverse('payments:gateway_portal', args=[order.order_id, 'bkash']))
+            self.assertEqual(override_res.status_code, 200)
+            self.assertContains(override_res, '01700-112233')
+
+    def test_manual_portal_validation_and_completion_with_duplicate_trx_guard(self):
+        self.client.force_login(self.student)
+        self.client.get(reverse('payments:checkout', args=[self.course.slug]))
+        order = Order.objects.get(user=self.student, course=self.course, status=Order.Status.PENDING)
+        portal_url = reverse('payments:gateway_portal', args=[order.order_id, 'bkash'])
+
+        # Missing / invalid inputs stay on portal and keep order PENDING
+        invalid_res = self.client.post(
+            portal_url,
+            {'sender_number': '12', 'transaction_id': 'x'},
+        )
+        self.assertEqual(invalid_res.status_code, 200)
+        self.assertContains(invalid_res, 'Enter a valid sender number')
+        self.assertContains(invalid_res, 'Transaction ID must be 4-100 characters')
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.PENDING)
+        self.assertFalse(Enrollment.objects.filter(student=self.student, course=self.course).exists())
+
+        # Valid submission settles order with 90/10 split and shows details on invoice
+        with override_settings(BKASH_SEND_MONEY_NUMBER='01700-998877'):
+            ok_res = self.client.post(
+                portal_url,
+                {'sender_number': '01755443322', 'transaction_id': 'BK9988XYZ1'},
+                follow=True,
+            )
+        self.assertEqual(ok_res.status_code, 200)
+        self.assertContains(ok_res, '01755443322')
+        self.assertContains(ok_res, '01700-998877')
+        self.assertContains(ok_res, 'BK9988XYZ1')
+
+        order.refresh_from_db()
+        self.admin.refresh_from_db()
+        self.instructor.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.COMPLETED)
+        self.assertEqual(order.transaction_id, 'BK9988XYZ1')
+        self.assertEqual(self.admin.wallet_balance, Decimal('10.00'))
+        self.assertEqual(self.instructor.wallet_balance, Decimal('90.00'))
+        self.assertTrue(Enrollment.objects.filter(student=self.student, course=self.course).exists())
+
+        tx = PaymentTransaction.objects.get(order=order, gateway='bkash')
+        self.assertEqual(tx.payload.get('sender_number'), '01755443322')
+        self.assertEqual(tx.payload.get('send_money_number'), '01700-998877')
+
+        # Duplicate Transaction ID cannot be reused for a second order
+        self.client.get(reverse('payments:checkout', args=[self.second_course.slug]))
+        second_order = Order.objects.get(
+            user=self.student,
+            course=self.second_course,
+            status=Order.Status.PENDING,
+        )
+        dup_res = self.client.post(
+            reverse('payments:gateway_portal', args=[second_order.order_id, 'stripe']),
+            {'sender_number': '01755443322', 'transaction_id': 'bk9988xyz1'},
+        )
+        self.assertEqual(dup_res.status_code, 200)
+        self.assertContains(dup_res, 'This Transaction ID has already been used')
+        second_order.refresh_from_db()
+        self.assertEqual(second_order.status, Order.Status.PENDING)
+        self.assertFalse(Enrollment.objects.filter(student=self.student, course=self.second_course).exists())

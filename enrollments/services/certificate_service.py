@@ -81,6 +81,9 @@ def update_enrollment_progress(student, course):
         # Generate Certificate
         cert, _ = Certificate.objects.get_or_create(enrollment=enrollment)
         generate_certificate_pdf(cert)
+        from lms_project.email_service import send_certificate_email, send_on_commit
+
+        send_on_commit(send_certificate_email, cert)
         return enrollment
 
     enrollment.save(update_fields=['progress_percent'])

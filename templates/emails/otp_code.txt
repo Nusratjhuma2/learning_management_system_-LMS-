@@ -1,0 +1,8 @@
+Hello {{ recipient_name }},
+
+Use this 6-digit verification code to complete your {{ purpose_label }} on {{ site_name }}:
+
+{{ code }}
+
+This code expires in {{ expiry_minutes }} minute(s).
+Never share this code with anyone. If you did not request this, you can safely ignore this email.

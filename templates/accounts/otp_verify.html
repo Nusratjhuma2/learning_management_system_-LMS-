@@ -1,0 +1,63 @@
+{% extends 'base.html' %}
+
+{% block title %}Verify OTP Code - LMS Portal{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+    <div class="col-md-6 col-lg-5">
+        <div class="card border-0 shadow-sm rounded-3">
+            <div class="card-header bg-white border-bottom py-4 text-center">
+                <span class="badge bg-dark text-white px-3 py-1 mb-2 text-uppercase">{{ purpose_label }}</span>
+                <h4 class="mb-1 text-dark fw-bold">Enter 6-Digit OTP</h4>
+                <p class="text-muted small mb-0">
+                    Code sent to <strong class="text-dark">{{ masked_email }}</strong> &bull; Valid for {{ expiry_minutes }} minutes
+                </p>
+            </div>
+            <div class="card-body p-4 p-md-5">
+                {% if action_label %}
+                    <div class="alert alert-light border small text-center mb-4">
+                        <strong class="text-dark">Verification For:</strong> {{ action_label }}
+                    </div>
+                {% endif %}
+
+                <form method="post" autocomplete="off">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label for="{{ form.code.id_for_label }}" class="form-label small fw-semibold text-dark d-block text-center">
+                            {{ form.code.label }}
+                        </label>
+                        {{ form.code }}
+                        {% for error in form.code.errors %}
+                            <div class="text-danger small mt-2 text-center fw-semibold">{{ error }}</div>
+                        {% endfor %}
+                    </div>
+
+                    {% if form.non_field_errors %}
+                        {% for error in form.non_field_errors %}
+                            <div class="alert alert-danger py-2 small mb-3">{{ error }}</div>
+                        {% endfor %}
+                    {% endif %}
+
+                    <button type="submit" class="btn btn-dark w-100 py-2 fw-semibold">
+                        Verify &amp; Continue
+                    </button>
+                </form>
+
+                <div class="d-flex justify-content-between align-items-center mt-4 pt-3 border-top">
+                    <form method="post" action="{% url 'accounts:resend_otp' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">
+                            Resend OTP Code
+                        </button>
+                    </form>
+                    {% if user.is_authenticated %}
+                        <a href="{% url 'accounts:profile' %}" class="small text-secondary text-decoration-none">Cancel &rarr;</a>
+                    {% else %}
+                        <a href="{% url 'accounts:login' %}" class="small text-secondary text-decoration-none">Back to Sign In &rarr;</a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

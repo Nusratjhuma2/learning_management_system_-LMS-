@@ -1,0 +1,15 @@
+{% extends 'emails/base_email.html' %}
+
+{% block content %}
+<h2 style="margin: 0 0 12px 0; font-size: 20px; color: #0f172a;">{{ purpose_label }}</h2>
+<p style="margin: 0 0 12px 0;">Hello {{ recipient_name }},</p>
+<p style="margin: 0 0 16px 0;">
+    Use the 6-digit verification code below to complete your <strong>{{ purpose_label }}</strong>. This code expires in <strong>{{ expiry_minutes }} minute{{ expiry_minutes|pluralize }}</strong>.
+</p>
+<div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 18px 24px; text-align: center; margin: 0 0 20px 0;">
+    <span style="font-family: 'Courier New', Courier, monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0f172a;">{{ code }}</span>
+</div>
+<p style="margin: 0; font-size: 13px; color: #64748b;">
+    For your security, never share this code with anyone. If you did not initiate this request, you can safely ignore this email.
+</p>
+{% endblock %}

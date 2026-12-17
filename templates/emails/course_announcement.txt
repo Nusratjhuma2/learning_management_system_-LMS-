@@ -1,0 +1,8 @@
+Hello {{ recipient.first_name|default:recipient.username }},
+
+New announcement in "{{ course.title }}":
+
+{{ announcement.title }}
+{{ announcement.content }}
+
+Open course: {{ course_url }}

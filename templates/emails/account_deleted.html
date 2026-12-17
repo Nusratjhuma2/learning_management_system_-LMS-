@@ -1,0 +1,12 @@
+{% extends 'emails/base_email.html' %}
+
+{% block content %}
+<h2 style="margin: 0 0 12px 0; font-size: 20px; color: #0f172a;">Account Permanently Deleted</h2>
+<p style="margin: 0 0 12px 0;">Hello {{ recipient_name }},</p>
+<p style="margin: 0 0 16px 0;">
+    Your <strong>{{ role_display }}</strong> account on {{ site_name }} and its associated LMS records have been permanently deleted as requested.
+</p>
+<p style="margin: 0; font-size: 13px; color: #64748b;">
+    If you did not authorize this deletion, please contact support immediately at <a href="mailto:{{ support_email }}" style="color: #0f172a;">{{ support_email }}</a>.
+</p>
+{% endblock %}

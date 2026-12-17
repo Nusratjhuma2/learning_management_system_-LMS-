@@ -13,11 +13,22 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST, require_http_methods
 
+from accounts.otp_service import require_step_up_otp_redirect
 from accounts.permissions import deny_role_redirect, is_admin_user, is_course_manager, is_instructor_user, is_student_user
 from courses.models import Course
 from enrollments.models import Enrollment
+from lms_project.email_service import (
+    send_enrollment_confirmation_email,
+    send_on_commit,
+    send_purchase_receipt_email,
+)
 from .forms import CouponForm
 from .models import Coupon, Order, PaymentTransaction
+from .services.manual_gateways import (
+    MANUAL_GATEWAY_CODES,
+    get_manual_gateway_config,
+    validate_manual_payment_submission,
+)
 from .services.orders import (
     _get_settlement_gateway,
     complete_order_from_gateway,
@@ -124,6 +135,7 @@ def checkout(request, course_slug):
         _, created_enrollment = Enrollment.objects.get_or_create(student=request.user, course=course)
         if created_enrollment:
             _notify_instructor_course_purchase(request.user, course, amount=Decimal('0.00'))
+            send_on_commit(send_enrollment_confirmation_email, request.user, course)
         messages.success(request, f"Free enrollment confirmed for '{course.title}'!")
         return redirect('courses:course_detail', slug=course.slug)
 
@@ -214,6 +226,7 @@ def checkout(request, course_slug):
             coupon_code=applied_coupon.code,
         )
         _mark_post_payment_navigation(request, order)
+        send_on_commit(send_purchase_receipt_email, order)
         messages.success(request, f"100% Coupon applied! Enrolled in '{course.title}'.")
         return redirect('payments:order_invoice', order_id=order.order_id)
 
@@ -328,6 +341,14 @@ def process_mock_payment(request, order_id):
             redirect(f"{reverse('payments:checkout', args=[order.course.slug])}?sid={order.order_id}")
         )
 
+    step_up = require_step_up_otp_redirect(
+        request,
+        action_label=f"Authorize payment for '{order.course.title}'",
+        next_url=f"{reverse('payments:checkout', args=[order.course.slug])}?sid={order.order_id}",
+    )
+    if step_up:
+        return step_up
+
     gateway = request.POST.get('gateway', 'mock')
 
     if gateway == 'sslcommerz':
@@ -360,23 +381,113 @@ def process_mock_payment(request, order_id):
             messages.error(request, f"shurjoPay payment could not be started: {exc}")
             return redirect('payments:checkout', course_slug=order.course.slug)
 
-    tx_ref = f"TXN-{gateway.upper()}-{uuid.uuid4().hex[:10].upper()}"
-    complete_order_from_gateway(
-        order=order,
-        gateway=gateway,
-        transaction_ref=tx_ref,
-        payload={
-            'simulated_at': timezone.now().isoformat(),
-            'amount': str(order.final_amount),
-            'currency': 'USD',
-            'status': 'SUCCESS',
-            'buyer_email': request.user.email,
-        },
+    if gateway in MANUAL_GATEWAY_CODES:
+        return _apply_no_store_headers(
+            redirect('payments:gateway_portal', order_id=order.order_id, gateway=gateway)
+        )
+
+    messages.error(request, "Please select a supported payment gateway option.")
+    return _apply_no_store_headers(
+        redirect(f"{reverse('payments:checkout', args=[order.course.slug])}?sid={order.order_id}")
     )
 
-    _mark_post_payment_navigation(request, order)
-    messages.success(request, f"Payment successful! You have unlocked '{order.course.title}'.")
-    return redirect('payments:order_invoice', order_id=order.order_id)
+
+@login_required
+@never_cache
+@require_http_methods(['GET', 'POST'])
+def gateway_portal(request, order_id, gateway):
+    """
+    Payment portal for manual / direct Send Money gateways (bKash, Stripe, Sandbox).
+    Displays the Send Money Number and collects the student's Sender Number and Transaction ID.
+    """
+    if not is_student_user(request.user):
+        return deny_role_redirect(
+            request,
+            "Only student accounts can complete course payments.",
+            'courses:course_list',
+        )
+
+    gateway_cfg = get_manual_gateway_config(gateway)
+    if gateway_cfg is None:
+        return _render_payment_not_found(request)
+
+    order = (
+        Order.objects.select_related('course', 'course__instructor', 'coupon')
+        .filter(order_id=order_id, user=request.user)
+        .first()
+    )
+    if order is None:
+        return _render_payment_not_found(request)
+
+    if order.status == Order.Status.COMPLETED or Enrollment.objects.filter(
+        student=request.user, course=order.course
+    ).exists():
+        messages.info(request, f"Payment already completed for '{order.course.title}'.")
+        return _apply_no_store_headers(redirect('courses:course_list'))
+
+    if order.status == Order.Status.REFUNDED or _expire_order_if_timed_out(order):
+        return _render_payment_not_found(request, course=order.course, order=order)
+
+    sender_number = (getattr(request.user, 'phone_number', '') or '').strip() if request.method == 'GET' else ''
+    transaction_id = ''
+    errors = {}
+
+    if request.method == 'POST':
+        portal_url = reverse('payments:gateway_portal', args=[order.order_id, gateway_cfg['code']])
+        step_up = require_step_up_otp_redirect(
+            request,
+            action_label=f"Authorize payment for '{order.course.title}'",
+            next_url=portal_url,
+        )
+        if step_up:
+            return step_up
+
+        sender_number, transaction_id, errors = validate_manual_payment_submission(
+            request.POST.get('sender_number', ''),
+            request.POST.get('transaction_id', ''),
+            exclude_order_pk=order.pk,
+        )
+        if not errors:
+            complete_order_from_gateway(
+                order=order,
+                gateway=gateway_cfg['code'],
+                transaction_ref=transaction_id,
+                payload={
+                    'stage': 'manual_verified',
+                    'gateway_label': gateway_cfg['name'],
+                    'send_money_number': gateway_cfg['send_money_number'],
+                    'sender_number': sender_number,
+                    'transaction_id': transaction_id,
+                    'submitted_at': timezone.now().isoformat(),
+                    'amount': str(order.final_amount),
+                    'currency': 'USD',
+                    'status': 'SUCCESS',
+                    'buyer_email': request.user.email,
+                },
+            )
+            _mark_post_payment_navigation(request, order)
+            messages.success(
+                request,
+                f"Payment confirmed (TrxID: {transaction_id})! You have unlocked '{order.course.title}'.",
+            )
+            return _apply_no_store_headers(redirect('payments:order_invoice', order_id=order.order_id))
+
+    response = render(
+        request,
+        'payments/gateway_portal.html',
+        {
+            'order': order,
+            'course': order.course,
+            'gateway_cfg': gateway_cfg,
+            'remaining_session_seconds': order.remaining_session_seconds,
+            'session_timeout_minutes': max(1, order.get_session_timeout_seconds() // 60),
+            'home_url': reverse('courses:course_list'),
+            'sender_number': sender_number,
+            'transaction_id': transaction_id,
+            'errors': errors,
+        },
+    )
+    return _apply_no_store_headers(response)
 
 
 def _respond_gateway_result(
@@ -817,6 +928,14 @@ def refund_order(request, order_id):
     if order.status != Order.Status.COMPLETED:
         messages.error(request, "Only completed orders can be refunded.", extra_tags='popup-only')
         return redirect(redirect_to)
+
+    step_up = require_step_up_otp_redirect(
+        request,
+        action_label=f"Issue refund for {order.order_id}",
+        next_url=redirect_to,
+    )
+    if step_up:
+        return step_up
 
     raw_amount = (request.POST.get('refund_amount') or '').strip()
     refund_amount = None

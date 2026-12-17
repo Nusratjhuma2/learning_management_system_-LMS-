@@ -158,6 +158,9 @@ def complete_order_from_gateway(order, gateway, transaction_ref, payload=None):
             instructor_share=instructor_share,
             admin_share=admin_share,
         )
+        from lms_project.email_service import send_on_commit, send_purchase_receipt_email
+
+        send_on_commit(send_purchase_receipt_email, locked_order)
         return locked_order, True
 
 

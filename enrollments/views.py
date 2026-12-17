@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from accounts.otp_service import require_step_up_otp_redirect
 from accounts.permissions import (
     deny_role_redirect,
     is_admin_user,
@@ -21,6 +22,7 @@ from accounts.permissions import (
 )
 from courses.models import Course
 from discussions.models import Notification
+from lms_project.email_service import send_enrollment_confirmation_email, send_on_commit
 from payments.models import Order
 from payments.services.orders import (
     get_all_admin_accounts,
@@ -81,6 +83,7 @@ def enroll(request, course_slug):
                 title=f"{student_name} enrolled in '{course.title}'"[:200],
                 link=reverse('courses:course_detail', kwargs={'slug': course.slug}),
             )
+        send_on_commit(send_enrollment_confirmation_email, request.user, course)
         messages.success(request, f"Successfully enrolled in '{course.title}'! Welcome aboard.")
     else:
         messages.info(request, f"You are already enrolled in '{course.title}'.")
@@ -145,6 +148,14 @@ def unenroll(request, course_slug):
         admin_part, instructor_part = Decimal('0.00'), Decimal('0.00')
 
     if request.method == 'POST':
+        step_up = require_step_up_otp_redirect(
+            request,
+            action_label=f"Submit withdrawal request for '{course.title}'",
+            next_url=reverse('enrollments:unenroll', args=[course.slug]),
+        )
+        if step_up:
+            return step_up
+
         reason = request.POST.get('reason', '').strip()
         WithdrawalRequest.objects.create(
             student=request.user,
@@ -267,6 +278,14 @@ def approve_withdrawal(request, request_id):
     if withdrawal.status != WithdrawalRequest.Status.PENDING:
         messages.warning(request, "This withdrawal request has already been processed.", extra_tags='popup-only')
         return _safe_redirect_target(request, 'enrollments:withdrawal_requests')
+
+    step_up = require_step_up_otp_redirect(
+        request,
+        action_label=f"Accept withdrawal for '{withdrawal.course.title}'",
+        next_url=reverse('enrollments:withdrawal_requests'),
+    )
+    if step_up:
+        return step_up
 
     instructor_note = request.POST.get('instructor_note', '').strip()
 
@@ -414,6 +433,14 @@ def admin_refund_withdrawal(request, request_id):
     if withdrawal.status != WithdrawalRequest.Status.INSTRUCTOR_APPROVED:
         messages.warning(request, "This withdrawal request has already been finalized.", extra_tags='popup-only')
         return _safe_redirect_target(request, 'enrollments:withdrawal_requests')
+
+    step_up = require_step_up_otp_redirect(
+        request,
+        action_label=f"Refund student for '{withdrawal.course.title}'",
+        next_url=reverse('enrollments:withdrawal_requests'),
+    )
+    if step_up:
+        return step_up
 
     admin_note = request.POST.get('instructor_note', '').strip() or withdrawal.instructor_note
 

@@ -1,0 +1,19 @@
+{% extends 'emails/base_email.html' %}
+
+{% block content %}
+<h2 style="margin: 0 0 12px 0; font-size: 20px; color: #0f172a;">Certificate Issued!</h2>
+<p style="margin: 0 0 12px 0;">Congratulations {{ student.first_name|default:student.username }},</p>
+<p style="margin: 0 0 16px 0;">
+    You have completed <strong>{{ course.title }}</strong> and earned your official certificate{% if certificate_id %} (<span style="font-family: monospace;">{{ certificate_id }}</span>){% endif %}. A PDF copy is attached when available.
+</p>
+<p style="margin: 0 0 20px 0;">
+    <a href="{{ my_certificates_url }}" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; font-size: 14px;">
+        View My Certificates
+    </a>
+</p>
+{% if certificate_uid %}
+<p style="margin: 0; font-size: 13px; color: #64748b;">
+    Verification UID: <span style="font-family: monospace;">{{ certificate_uid }}</span>
+</p>
+{% endif %}
+{% endblock %}

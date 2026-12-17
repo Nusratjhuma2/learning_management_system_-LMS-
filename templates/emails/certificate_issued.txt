@@ -1,0 +1,6 @@
+Congratulations {{ student.first_name|default:student.username }}!
+
+You have completed "{{ course.title }}" and earned your official certificate{% if certificate_id %} ({{ certificate_id }}){% endif %}.
+{% if certificate_uid %}Verification UID: {{ certificate_uid }}{% endif %}
+
+View and download your certificates: {{ my_certificates_url }}

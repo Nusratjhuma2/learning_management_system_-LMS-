@@ -30,6 +30,14 @@
                     {% endif %}
 
                     <button type="submit" class="btn btn-primary w-100 py-2 mt-2">Sign In</button>
+                    <div class="d-grid mt-2">
+                        <a href="{% url 'accounts:passwordless_otp_login' %}" class="btn btn-outline-dark btn-sm py-2">
+                            Sign in with Email OTP
+                        </a>
+                    </div>
+                    <div class="text-end mt-2">
+                        <a href="{% url 'accounts:password_reset' %}" class="small text-secondary">Forgot password?</a>
+                    </div>
                 </form>
 
                 <div class="text-center mt-4 pt-3 border-top">

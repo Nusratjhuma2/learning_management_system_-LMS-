@@ -67,7 +67,17 @@ class PurchaseAndWithdrawalNotificationTests(TestCase):
         self.assertEqual(checkout_res.status_code, 200)
 
         order = Order.objects.get(user=self.student, course=self.paid_course, status=Order.Status.PENDING)
-        pay_res = self.client.post(reverse('payments:process_payment', args=[order.order_id]), {'gateway': 'mock'})
+        process_res = self.client.post(
+            reverse('payments:process_payment', args=[order.order_id]),
+            {'gateway': 'mock'},
+        )
+        portal_url = reverse('payments:gateway_portal', args=[order.order_id, 'mock'])
+        self.assertRedirects(process_res, portal_url, fetch_redirect_response=False)
+
+        pay_res = self.client.post(
+            portal_url,
+            {'sender_number': '01712345678', 'transaction_id': 'TRX-MOCK-1001'},
+        )
         self.assertEqual(pay_res.status_code, 302)
 
         order.refresh_from_db()

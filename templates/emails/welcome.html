@@ -1,0 +1,17 @@
+{% extends 'emails/base_email.html' %}
+
+{% block content %}
+<h2 style="margin: 0 0 12px 0; font-size: 20px; color: #0f172a;">Welcome to {{ site_name }}!</h2>
+<p style="margin: 0 0 12px 0;">Hello {{ user.first_name|default:user.username }},</p>
+<p style="margin: 0 0 16px 0;">
+    Your <strong>{{ role_display|default:"Student" }}</strong> account has been created successfully. You can now explore courses, track progress, and manage your learning from your personal dashboard.
+</p>
+<p style="margin: 0 0 20px 0;">
+    <a href="{{ courses_url }}" style="display: inline-block; background-color: #0f172a; color: #ffffff; text-decoration: none; padding: 10px 20px; border-radius: 6px; font-weight: 600; font-size: 14px;">
+        Browse Courses
+    </a>
+</p>
+<p style="margin: 0; font-size: 13px; color: #64748b;">
+    Dashboard: <a href="{{ dashboard_url }}" style="color: #0f172a;">{{ dashboard_url }}</a>
+</p>
+{% endblock %}

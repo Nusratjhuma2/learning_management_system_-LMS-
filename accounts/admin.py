@@ -4,7 +4,7 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Permission
 from django.db import models
 
-from .models import ActiveUserSession, Administrator, SecurityAuditLog, TrustedDevice, User
+from .models import ActiveUserSession, Administrator, EmailOTP, SecurityAuditLog, TrustedDevice, User
 
 admin.site.site_header = "LMS Governance Administration"
 admin.site.site_title = "Enterprise LMS Admin Portal"
@@ -31,8 +31,8 @@ class UserAdmin(BaseUserAdmin):
     in the dedicated 'Administrators' governance section.
     """
     form = StandardUserChangeForm
-    list_display = ['username', 'email', 'role', 'xp_points', 'streak_days', 'is_active', 'date_joined']
-    list_filter = ['role', 'is_active']
+    list_display = ['username', 'email', 'role', 'is_email_verified', 'two_factor_enabled', 'xp_points', 'streak_days', 'is_active', 'date_joined']
+    list_filter = ['role', 'is_email_verified', 'two_factor_enabled', 'is_active']
     search_fields = ['username', 'email', 'first_name', 'last_name']
     ordering = ['username']
 
@@ -45,7 +45,7 @@ class UserAdmin(BaseUserAdmin):
             'fields': ('role', 'bio', 'profile_picture', 'max_devices', 'xp_points', 'streak_days')
         }),
         ('Permissions & Status', {
-            'fields': ('is_active',),
+            'fields': ('is_active', 'is_email_verified', 'two_factor_enabled'),
         }),
         ('Important dates', {'fields': ('last_login', 'date_joined')}),
     )
@@ -73,8 +73,8 @@ class AdministratorAdmin(BaseUserAdmin):
     Every administrator in this section receives full administrative privileges,
     superuser access, and every permission across the LMS.
     """
-    list_display = ['username', 'email', 'is_active', 'is_staff', 'is_superuser', 'last_login', 'date_joined']
-    list_filter = ['is_active', 'is_superuser']
+    list_display = ['username', 'email', 'is_email_verified', 'two_factor_enabled', 'is_active', 'is_staff', 'is_superuser', 'last_login', 'date_joined']
+    list_filter = ['is_active', 'is_superuser', 'two_factor_enabled']
     search_fields = ['username', 'email', 'first_name', 'last_name']
     ordering = ['username']
 
@@ -83,7 +83,7 @@ class AdministratorAdmin(BaseUserAdmin):
         ('Personal & Contact info', {'fields': ('first_name', 'last_name', 'email', 'phone_number', 'address', 'city', 'state', 'postal_code', 'country')}),
         ('Academic Information', {'fields': ('institution_name', 'student_id', 'department', 'degree_program', 'academic_year', 'gpa')}),
         ('Administrative Role & Access', {
-            'fields': ('role', 'is_active', 'is_staff', 'is_superuser'),
+            'fields': ('role', 'is_active', 'is_email_verified', 'two_factor_enabled', 'is_staff', 'is_superuser'),
             'description': 'Administrators have full system privileges and permissions across all modules.',
         }),
         ('LMS Profile', {'fields': ('bio', 'profile_picture', 'max_devices')}),
@@ -167,3 +167,12 @@ class SecurityAuditLogAdmin(admin.ModelAdmin):
     list_filter = ['event_type', 'created_at']
     search_fields = ['user__username', 'ip_address', 'user_agent']
     readonly_fields = ['created_at']
+
+
+@admin.register(EmailOTP)
+class EmailOTPAdmin(admin.ModelAdmin):
+    list_display = ['email', 'user', 'purpose', 'attempts', 'is_used', 'expires_at', 'created_at']
+    list_filter = ['purpose', 'is_used', 'created_at']
+    search_fields = ['email', 'user__username']
+    readonly_fields = ['user', 'email', 'purpose', 'attempts', 'max_attempts', 'is_used', 'expires_at', 'ip_address', 'created_at']
+    exclude = ['code_hash']
